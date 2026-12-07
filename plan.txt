@@ -1,0 +1,231 @@
+Create a production-ready Chrome Extension using Vite + React + TypeScript for the frontend and Node.js + Express + TypeScript for the backend. The extension should automatically detect when the user opens Binance, Bybit, OKX, or TradingView, identify the currently selected trading pair (e.g., BTCUSDT, ETHUSDT) and timeframe, then stream real-time market data through WebSockets. Build a modern, premium UI with a floating, draggable, collapsible AI assistant panel that displays trend analysis, market structure, support and resistance, supply and demand zones, order blocks, Fair Value Gaps (FVG), liquidity zones, BOS/CHOCH, volume analysis, momentum, RSI, MACD, EMA, VWAP, ATR, funding rate, open interest (where available), confidence score, risk-reward ratio, suggested entry, stop loss, multiple take-profit levels, and detailed AI reasoning in natural language. The extension should include a transparent overlay layer capable of drawing and continuously updating lines, trendlines, rectangles, labels, arrows, buy/sell markers, stop-loss lines, target zones, and other annotations directly over the chart without modifying the original website. Use a modular multi-agent architecture with separate agents for market structure, smart money concepts, volume analysis, risk management, news/sentiment, reasoning, and chart drawing. The backend should expose REST APIs and WebSocket endpoints, support JWT authentication, Redis caching, PostgreSQL, BullMQ job queues, structured logging, rate limiting, Docker support, environment configuration, error handling, and scalable folder architecture. Design the codebase to be clean, maintainable, and extensible so future AI models (OpenAI, Qwen, Llama, DeepSeek, etc.) and automated trade execution through exchange APIs can be added easily. The UI should look polished and professional with smooth animations, dark trading theme, responsive layout, reusable components, Zustand/Redux state management, React Query for API handling, Tailwind CSS, and complete TypeScript support. The project should follow industry best practices, include proper documentation, testing structure, linting, formatting, and be ready for production deployment.
+Market Data
+      │
+      ▼
+100+ Algorithms
+
+EMA
+VWAP
+ATR
+RSI
+MACD
+SMC
+ICT
+Liquidity
+Volume
+Order Blocks
+FVG
+Market Structure
+...
+      │
+      ▼
+Feature Engine
+      │
+      ▼
+Probability Engine
+      │
+      ▼
+LLM Reasoning
+      │
+      ▼
+Final Decision
+
+Build a production-grade AI-powered Chrome Extension using Vite + React + TypeScript for the frontend and Node.js + Express + TypeScript for the backend with a clean, scalable, event-driven microservice architecture. The extension should automatically detect supported exchanges such as Binance, Bybit, OKX, and TradingView, identify the currently selected trading pair, market type (Spot/Futures), timeframe, and stream live market data through official WebSocket APIs instead of scraping chart values. Design the system as a high-performance Multi-Agent AI Trading Assistant, where each agent has a single responsibility and performs deterministic mathematical analysis rather than using LLMs for calculations. Create specialized agents including Market Data Agent, Market Structure Agent, Smart Money Concepts (SMC) Agent, ICT Agent, Liquidity Agent, Order Block Agent, Fair Value Gap (FVG) Agent, Volume Analysis Agent, Momentum Agent, Trend Agent, Indicator Engine (EMA, SMA, VWAP, ATR, RSI, MACD, ADX, Bollinger Bands, SuperTrend, etc.), Risk Management Agent, News & Sentiment Agent, Macro Agent, Backtesting Agent, Learning Agent, Chart Drawing Agent, Execution Agent, and a single Chief Reasoning Agent powered by an LLM that receives structured outputs from all other agents and generates human-readable reasoning, trade recommendations, confidence scores, and risk analysis. The architecture must separate calculation from reasoning so that every mathematical feature is computed by deterministic algorithms while the LLM is used only for explanation, decision synthesis, and answering user questions.
+
+Build the backend around Docker Compose with independently scalable containers for API Gateway, Market Data Service, AI Services, PostgreSQL, Redis, BullMQ Workers, WebSocket Gateway, Monitoring, Logging, and optional LLM Service. Services should communicate through Redis Pub/Sub or Streams and BullMQ queues instead of synchronous HTTP whenever possible to minimize latency and maximize scalability. Every AI agent should publish structured events to a central Feature Aggregator, which combines all calculated signals into a normalized feature vector before passing them to a configurable Probability Engine. The Probability Engine must calculate a dynamic weighted confidence score instead of fixed rules. All weights (Trend Score, Market Structure Score, Liquidity Score, Volume Score, Momentum Score, News Score, Risk Score, Funding/Open Interest Score, etc.) should be editable in real time from an admin dashboard without changing source code or restarting services. Every algorithm should support enable/disable toggles, custom thresholds, priorities, formulas, confidence multipliers, and parameter tuning from the frontend. Store all strategy configurations, indicator parameters, scoring weights, and feature flags in PostgreSQL or Redis so they can be updated dynamically while the application is running. Design the system so new algorithms can be added through a plugin architecture without modifying existing agents.
+
+The Chrome Extension should include a premium floating AI assistant with a modern dark trading interface, draggable panels, collapsible widgets, keyboard shortcuts, responsive layouts, WebSocket synchronization, React Query, Zustand for state management, Tailwind CSS, Framer Motion animations, and complete TypeScript support. Implement a transparent overlay rendering engine capable of drawing trendlines, support/resistance, supply-demand zones, order blocks, FVGs, liquidity areas, BOS, CHOCH, buy/sell markers, stop-loss levels, take-profit targets, arrows, labels, and continuously updating them without modifying the original website. The overlay should intelligently remove invalid zones, update confidence in real time, and animate changes smoothly as new candles arrive. The frontend should expose every algorithm output, agent status, confidence score, reasoning chain, feature importance, and decision history while allowing users to customize colors, visibility, overlays, scoring models, indicator parameters, and AI behavior without recompilation.
+
+Implement a complete historical data pipeline capable of storing several years of market data for multiple exchanges and multiple timeframes to support large-scale backtesting, forward testing, paper trading, strategy comparison, and AI evaluation. Create a Learning Agent that records every recommendation, market outcome, and reasoning so performance statistics, win rate, risk-reward, drawdown, precision, recall, Sharpe ratio, and other trading metrics can be continuously evaluated. The AI should never claim certainty or guaranteed profits; instead it should calculate probabilities, explain every recommendation, identify high-probability setups, filter low-quality trades, and continuously improve by comparing historical outcomes with current market behavior. The entire project should follow production-grade engineering practices including clean architecture, SOLID principles, dependency injection, modular folder structure, Docker, environment-based configuration, JWT authentication, RBAC, structured logging, Prometheus metrics, Grafana dashboards, OpenTelemetry tracing, automated testing, linting, formatting, CI/CD pipelines, API documentation, extensibility, high performance, low latency, fault tolerance, and be designed to scale from a single developer machine to thousands of concurrent users with minimal architectural changes.
+
+1. Trend Detection
+Ye decide karega market ki direction kya hai.
+- EMA (20, 50, 100, 200)
+- SMA
+- VWMA
+- HMA (Hull Moving Average)
+- WMA
+- KAMA (Kaufman Adaptive Moving Average)
+- SuperTrend
+- ADX
+- Aroon Indicator
+- Ichimoku Cloud
+- Parabolic SAR
+2. Momentum Analysis
+Price kitni strength se move kar raha hai.
+- RSI
+- Stochastic RSI
+- MACD
+- CCI
+- ROC (Rate of Change)
+- Momentum Oscillator
+- TRIX
+- Awesome Oscillator
+- PPO
+- Detrended Price Oscillator
+3. Volume Analysis
+Ye bahut important category hai.
+- OBV (On Balance Volume)
+- CMF (Chaikin Money Flow)
+- VWAP
+- Volume Profile
+- Volume Delta
+- Money Flow Index (MFI)
+- Ease of Movement
+- Accumulation/Distribution
+- PVT (Price Volume Trend)
+4. Volatility
+- ATR
+- Bollinger Bands
+- Keltner Channel
+- Donchian Channel
+- Standard Deviation
+- Historical Volatility
+- Choppiness Index
+5. Smart Money Concepts (SMC)
+Ye tumhare AI ka strongest module ho sakta hai.
+- Market Structure
+- HH
+- HL
+- LH
+- LL
+- BOS
+- CHOCH
+- MSS
+- Liquidity Grab
+- Equal High
+- Equal Low
+- Buy Side Liquidity
+- Sell Side Liquidity
+- Internal Liquidity
+- External Liquidity
+- Premium Zone
+- Discount Zone
+- Equilibrium
+6. Order Flow / Institutional Concepts
+- Bullish Order Block
+- Bearish Order Block
+- Breaker Block
+- Mitigation Block
+- Fair Value Gap (FVG)
+- Inverse FVG
+- Imbalance
+- Balanced Price Range (BPR)
+- Rejection Block
+- Volume Imbalance
+7. Support / Resistance
+- Swing High
+- Swing Low
+- Pivot Points
+- Fibonacci Retracement
+- Fibonacci Extension
+- Trendline Detection
+- Dynamic Support
+- Dynamic Resistance
+- Channel Detection
+8. Candlestick Recognition
+- Engulfing
+- Pin Bar
+- Hammer
+- Shooting Star
+- Doji
+- Morning Star
+- Evening Star
+- Three White Soldiers
+- Three Black Crows
+- Harami
+- Tweezer Top
+- Tweezer Bottom
+9. Market Statistics
+- ATR %
+- Daily Range
+- Weekly Range
+- Monthly Range
+- Volatility %
+- Gap Detection
+- Candle Body Ratio
+- Wick Ratio
+10. Futures Data
+- Open Interest
+- Funding Rate
+- Long/Short Ratio
+- Liquidation Heatmap
+- Taker Buy/Sell Ratio
+- Basis
+- Mark Price
+- Index Price
+11. Multi-Timeframe Analysis
+- Trend Alignment
+- HTF Confirmation
+- LTF Entry
+- Fractal Analysis
+- Multi-Timeframe BOS
+12. Pattern Recognition
+- Ascending Triangle
+- Descending Triangle
+- Symmetrical Triangle
+- Flag
+- Pennant
+- Cup and Handle
+- Double Top
+- Double Bottom
+- Head and Shoulders
+- Inverse Head and Shoulders
+- Wedge
+- Rectangle
+13. Machine Learning Features
+- XGBoost
+- LightGBM
+- CatBoost
+- Random Forest
+- Logistic Regression
+- Temporal Convolution Networks
+- Transformer Time Series Models
+- LSTM
+- GRU
+Inka use direct prediction ke liye nahi, balki probability estimation aur feature importance ke liye bhi kiya ja sakta hai.
+
+14. Risk Management
+- Position Size
+- Kelly Criterion
+- Fixed Fractional
+- Max Drawdown
+- Risk Reward Ratio
+- Volatility Based Position Sizing
+- ATR Stop Loss
+- Trailing Stop
+- Break-even Logic
+15. News & Sentiment
+- Fear & Greed Index
+- Economic Calendar
+- News Sentiment
+- Social Media Sentiment
+- Whale Transactions
+- Exchange Inflow/Outflow
+- Stablecoin Flow
+Confidence Score Architecture
+Main confidence score ko ek hi algorithm se nahi banaunga. Categories ko weights dunga.
+Trend                 20%
+Market Structure      20%
+Liquidity             15%
+Volume                15%
+Momentum              10%
+Order Flow            10%
+Risk                  5%
+News                  5%
+Har category ka score 0–100 hoga.
+
+Example:
+Trend                 92
+Market Structure      85
+Liquidity             70
+Volume                88
+Momentum              65
+Order Flow            91
+Risk                  80
+News                  55
+Final weighted confidence:
+Overall Confidence = 84.6%
+Recommendation = BUY
+Meri sabse badi recommendation
+Main 100 algorithms ko equal importance kabhi nahi dunga. Iske bajay unhe Feature Engine me convert karunga. Har algorithm sirf ek feature produce karega (jaise trend_strength, liquidity_score, volume_confirmation, fvg_strength, risk_score). Phir ek Probability Engine in features ko dynamic weights aur historical backtesting ke basis par combine karega. Isi design se system maintainable, explainable aur future me AI/ML models se improve karna bahut aasaan ho jayega.

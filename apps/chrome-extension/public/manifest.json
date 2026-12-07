@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "ApexAI Multi-Agent Trading Assistant",
+  "version": "1.0.0",
+  "description": "Deterministic Multi-Agent Smart Money & Technical Analysis Assistant with Live Chart Overlays for Binance, Bybit, OKX, and TradingView.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "https://*.binance.com/*",
+    "https://*.bybit.com/*",
+    "https://*.okx.com/*",
+    "https://*.tradingview.com/*",
+    "http://localhost:4000/*",
+    "ws://localhost:4001/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "index.html",
+    "default_title": "ApexAI Trading Assistant"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.binance.com/*/trade/*",
+        "https://*.binance.com/*/futures/*",
+        "https://*.bybit.com/trade/*",
+        "https://*.okx.com/trade-*",
+        "https://*.tradingview.com/chart/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

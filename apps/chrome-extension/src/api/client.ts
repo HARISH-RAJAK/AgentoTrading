@@ -1,0 +1,112 @@
+import type {
+  AnalysisSnapshot,
+  ScoringDimension,
+  StrategyConfig,
+} from '@trading-agent/shared-types';
+import type { DetectedChartContext } from '../store/useTradingStore';
+
+export async function fetchAnalysis(
+  apiUrl: string,
+  ctx: DetectedChartContext,
+  token?: string | null,
+): Promise<AnalysisSnapshot> {
+  const res = await fetch(
+    `${apiUrl}/api/v1/analysis/${ctx.exchange}/${ctx.marketType}/${ctx.symbol}/${ctx.timeframe}`,
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    },
+  );
+  if (!res.ok) throw new Error(`Analysis HTTP ${res.status}`);
+  return (await res.json()) as AnalysisSnapshot;
+}
+
+export async function fetchStrategyConfig(
+  apiUrl: string,
+): Promise<{ config: StrategyConfig; plugins: Array<{ id: string; name: string; category: string; description: string }> }> {
+  const res = await fetch(`${apiUrl}/api/v1/config/strategy`);
+  if (!res.ok) throw new Error(`Config HTTP ${res.status}`);
+  return (await res.json()) as {
+    config: StrategyConfig;
+    plugins: Array<{ id: string; name: string; category: string; description: string }>;
+  };
+}
+
+export async function updateCategoryWeights(
+  apiUrl: string,
+  weights: Record<ScoringDimension, number>,
+): Promise<{ config: StrategyConfig }> {
+  const res = await fetch(`${apiUrl}/api/v1/config/weights`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(weights),
+  });
+  if (!res.ok) throw new Error(`Weights update HTTP ${res.status}`);
+  return (await res.json()) as { config: StrategyConfig };
+}
+
+export async function updateAlgorithmConfig(
+  apiUrl: string,
+  algorithmId: string,
+  patch: { enabled?: boolean; priority?: number; confidenceMultiplier?: number },
+): Promise<void> {
+  const res = await fetch(`${apiUrl}/api/v1/config/algorithms/${encodeURIComponent(algorithmId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`Algorithm update HTTP ${res.status}`);
+}
+
+export async function askReasoningChat(
+  apiUrl: string,
+  question: string,
+  context: AnalysisSnapshot | null,
+): Promise<{ reply: string; provider: string; model: string }> {
+  const res = await fetch(`${apiUrl}/api/v1/ai/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, context }),
+  });
+  if (!res.ok) throw new Error(`Chat HTTP ${res.status}`);
+  return (await res.json()) as { reply: string; provider: string; model: string };
+}
+
+export async function runBacktest(
+  apiUrl: string,
+  ctx: DetectedChartContext,
+): Promise<{
+  metrics: {
+    totalTrades: number;
+    wins: number;
+    losses: number;
+    winRatePct: number;
+    profitFactor: number;
+    maxDrawdownPct: number;
+    sharpeRatio: number;
+    totalReturnPct: number;
+  };
+}> {
+  const res = await fetch(`${apiUrl}/api/v1/backtests`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      exchange: ctx.exchange,
+      marketType: ctx.marketType,
+      symbol: ctx.symbol,
+      timeframe: ctx.timeframe,
+    }),
+  });
+  if (!res.ok) throw new Error(`Backtest HTTP ${res.status}`);
+  return (await res.json()) as {
+    metrics: {
+      totalTrades: number;
+      wins: number;
+      losses: number;
+      winRatePct: number;
+      profitFactor: number;
+      maxDrawdownPct: number;
+      sharpeRatio: number;
+      totalReturnPct: number;
+    };
+  };
+}

@@ -1,0 +1,35 @@
+{
+  "name": "trading-with-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-ready Multi-Agent AI Trading Assistant (Chrome Extension + Event-Driven Microservices)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:packages": "npm run build -w @trading-agent/shared-types && npm run build -w @trading-agent/config && npm run build -w @trading-agent/logger && npm run build -w @trading-agent/database && npm run build -w @trading-agent/math-core && npm run build -w @trading-agent/algorithm-plugins",
+    "build:apps": "npm run build -w @trading-agent/market-data-service && npm run build -w @trading-agent/llm-service && npm run build -w @trading-agent/ai-orchestrator && npm run build -w @trading-agent/worker-service && npm run build -w @trading-agent/api-gateway && npm run build -w @trading-agent/ws-gateway && npm run build -w @trading-agent/chrome-extension",
+    "build": "npm run build:packages && npm run build:apps",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md,css}\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "@types/node": "^22.10.5",
+    "eslint": "^9.18.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

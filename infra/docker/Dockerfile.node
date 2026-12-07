@@ -1,0 +1,25 @@
+FROM node:22-alpine AS builder
+WORKDIR /app
+
+COPY package.json tsconfig.base.json ./
+COPY packages ./packages
+COPY apps ./apps
+
+RUN npm install --ignore-scripts
+RUN npm run build:packages
+
+ARG SERVICE_WORKSPACE
+RUN npm run build -w ${SERVICE_WORKSPACE}
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/apps ./apps
+
+ARG SERVICE_ENTRY
+ENV SERVICE_ENTRY=${SERVICE_ENTRY}
+CMD ["sh", "-c", "node ${SERVICE_ENTRY}"]

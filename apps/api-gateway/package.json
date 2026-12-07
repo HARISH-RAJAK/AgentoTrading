@@ -1,0 +1,32 @@
+{
+  "name": "@trading-agent/api-gateway",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@trading-agent/ai-orchestrator": "*",
+    "@trading-agent/algorithm-plugins": "*",
+    "@trading-agent/config": "*",
+    "@trading-agent/database": "*",
+    "@trading-agent/logger": "*",
+    "@trading-agent/market-data-service": "*",
+    "@trading-agent/shared-types": "*",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/jsonwebtoken": "^9.0.7"
+  }
+}

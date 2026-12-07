@@ -1,0 +1,192 @@
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER:-trading_user}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-trading_pass}
+      POSTGRES_DB: ${PG_DATABASE:-trading_ai}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-trading_user} -d ${PG_DATABASE:-trading_ai}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  market-data-service:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.node
+      args:
+        SERVICE_WORKSPACE: "@trading-agent/market-data-service"
+        SERVICE_ENTRY: "apps/market-data-service/dist/index.js"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${PG_USER:-trading_user}:${PG_PASSWORD:-trading_pass}@postgres:5432/${PG_DATABASE:-trading_ai}
+      REDIS_URL: redis://redis:6379
+      MARKET_DATA_PORT: 4002
+    ports:
+      - "4002:4002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  llm-service:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.node
+      args:
+        SERVICE_WORKSPACE: "@trading-agent/llm-service"
+        SERVICE_ENTRY: "apps/llm-service/dist/index.js"
+    environment:
+      NODE_ENV: production
+      LLM_SERVICE_PORT: 4005
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLAMA_BASE_URL: ${LLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+    ports:
+      - "4005:4005"
+
+  ai-orchestrator:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.node
+      args:
+        SERVICE_WORKSPACE: "@trading-agent/ai-orchestrator"
+        SERVICE_ENTRY: "apps/ai-orchestrator/dist/index.js"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${PG_USER:-trading_user}:${PG_PASSWORD:-trading_pass}@postgres:5432/${PG_DATABASE:-trading_ai}
+      REDIS_URL: redis://redis:6379
+      LLM_SERVICE_URL: http://llm-service:4005
+      ML_SERVICE_URL: http://ml-service:4006
+      AI_ORCHESTRATOR_PORT: 4003
+    ports:
+      - "4003:4003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      llm-service:
+        condition: service_started
+
+  worker-service:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.node
+      args:
+        SERVICE_WORKSPACE: "@trading-agent/worker-service"
+        SERVICE_ENTRY: "apps/worker-service/dist/index.js"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${PG_USER:-trading_user}:${PG_PASSWORD:-trading_pass}@postgres:5432/${PG_DATABASE:-trading_ai}
+      REDIS_URL: redis://redis:6379
+      WORKER_PORT: 4004
+    ports:
+      - "4004:4004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.node
+      args:
+        SERVICE_WORKSPACE: "@trading-agent/api-gateway"
+        SERVICE_ENTRY: "apps/api-gateway/dist/index.js"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${PG_USER:-trading_user}:${PG_PASSWORD:-trading_pass}@postgres:5432/${PG_DATABASE:-trading_ai}
+      REDIS_URL: redis://redis:6379
+      LLM_SERVICE_URL: http://llm-service:4005
+      MARKET_DATA_PORT: 4002
+      API_PORT: 4000
+      JWT_SECRET: ${JWT_SECRET:-change-this-super-secret-jwt-key-in-production}
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ws-gateway:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.node
+      args:
+        SERVICE_WORKSPACE: "@trading-agent/ws-gateway"
+        SERVICE_ENTRY: "apps/ws-gateway/dist/index.js"
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://redis:6379
+      WS_PORT: 4001
+    ports:
+      - "4001:4001"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  ml-service:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.ml
+    ports:
+      - "4006:4006"
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    volumes:
+      - ./infra/otel/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+
+volumes:
+  pgdata:
+  redisdata:

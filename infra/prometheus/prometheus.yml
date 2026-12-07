@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: 'trading-agent-services'
+    static_configs:
+      - targets:
+          - 'api-gateway:4000'
+          - 'ws-gateway:4001'
+          - 'market-data-service:4002'
+          - 'ai-orchestrator:4003'
+          - 'worker-service:4004'
+          - 'llm-service:4005'

@@ -1,0 +1,75 @@
+APEX AI TRADING ASSISTANT — ONE-LINER FEATURE & ARCHITECTURE POINTS
+======================================================================
+
+1. PROJECT & TECH STACK
+- Monorepo setup using npm workspaces with 6 shared packages (`packages/*`) and 8 apps (`apps/*`).
+- Frontend Chrome Extension (Manifest V3) built with Vite, React 18, TypeScript, Tailwind CSS v4, Zustand, React Query, and Framer Motion.
+- Backend built with Node.js, Express, TypeScript, WebSockets (`ws`), PostgreSQL (TimescaleDB-ready), Redis, BullMQ, and Docker Compose.
+- Optional ML microservice built with Python + FastAPI (`apps/ml-service`).
+
+2. SUPPORTED EXCHANGES & LIVE MARKET DATA
+- Auto-detects active exchange, trading pair (e.g. BTCUSDT, ETHUSDT), market type (Spot/Futures), and timeframe on Binance, Bybit, OKX, and TradingView.
+- Fetches official REST historical candles + live WebSocket candle streams (`wss` for Binance, Bybit, OKX) instead of scraping chart prices.
+- Collects futures data: Open Interest, Funding Rate, Long/Short Ratio, Taker Buy/Sell Ratio, Mark Price, Index Price, Basis %, and Liquidation Clusters.
+- Includes deterministic seed candle fallback when external APIs are offline or unreachable.
+
+3. CHROME EXTENSION UI & TRANSPARENT CHART OVERLAY
+- Floating, draggable, collapsible dark-themed AI assistant panel injected inside isolated Shadow DOM.
+- Keyboard shortcuts: `Alt+A` (toggle panel), `Alt+O` (toggle chart overlays), `Alt+R` (refresh analysis).
+- Displays Confidence Score (0–100%), Action (`STRONG BUY`, `BUY`, `NEUTRAL`, `SELL`, `STRONG SELL`), Entry, Stop Loss, TP1/TP2/TP3, Risk-Reward Ratio, Position Size, and Natural-Language AI Reasoning.
+- Transparent `pointer-events: none` SVG overlay draws directly over the chart canvas without blocking zoom/pan or modifying the host website.
+- Draws Trendlines, Support/Resistance, Order Blocks, FVGs/IFVGs, Liquidity lines (BSL/SSL/Equilibrium), HH/HL/LH/LL, BOS/CHOCH/MSS, Buy/Sell arrows, and Entry/SL/TP lines.
+- Auto-hides invalidated/mitigated zones and lets users customize overlay layer visibility and colors live.
+- Live Strategy Studio tab: edit category weights, toggle individual algorithms, and update backend config in real time without restarting services.
+
+4. MULTI-AGENT ARCHITECTURE (DETERMINISTIC MATH + LLM EXPLANATION)
+- TrendAgent: evaluates multi-MA and trend-system direction and strength.
+- MomentumAgent: evaluates oscillator velocity, overbought/oversold, and momentum shifts.
+- VolumeAnalysisAgent: evaluates OBV, CMF, VWAP, Volume Profile, and aggressive volume delta.
+- VolatilityAgent: evaluates ATR, Bollinger/Keltner/Donchian channels, and choppiness regime.
+- MarketStructureAgent: detects swing highs/lows (`HH/HL/LH/LL`), `BOS`, `CHOCH`, `MSS`, and liquidity sweeps.
+- OrderFlowICTAgent: detects Order Blocks, Breakers, Mitigation Blocks, FVGs, IFVGs, BPRs, and Volume Imbalances.
+- SupportResistancePatternAgent: detects S/R levels, Pivots, Fibonacci levels, Trendlines, Channels, Candlestick & Chart Patterns.
+- MultiTimeframeAgent: aligns LTF entries with HTF trend and structure confirmation.
+- FuturesDataAgent: evaluates OI, Funding Rate crowding, L/S skew, Basis, and Liquidation magnets.
+- NewsMacroAgent: evaluates Fear & Greed Index, Economic Calendar risk, News/Social sentiment, Whale & Stablecoin flows.
+- MLFeatureAgent: produces ensemble probability features (`XGBoost`, `LightGBM`, `CatBoost`, `Random Forest`, `Logistic Regression`, `TCN`, `Transformer`, `LSTM`, `GRU`).
+- RiskManagementAgent: calculates ATR Stop Loss, TP1–TP3 ladder, R:R ratio, Half-Kelly & Fixed Fractional Position Sizing, Trailing Stop, and Break-Even trigger.
+- ChartDrawingAgent: converts active zones, levels, markers, and trade setups into chart overlay primitives.
+- BacktestingAgent: replays historical candles through the full Feature + Probability pipeline and computes Win Rate, Profit Factor, Max Drawdown, Sharpe Ratio, Precision, and Recall.
+- ExecutionAgent: validates R:R/quantity risk guardrails for paper trading and future live exchange execution.
+- ChiefReasoningAgent (LLM): converts deterministic scores & risk plan into human-readable summary, bull/bear case, invalidation, and Q&A chat (never claims guaranteed profits).
+
+5. FEATURE ENGINE & DYNAMIC PROBABILITY ENGINE
+- 140 deterministic algorithm plugins across 15 categories all implement a uniform `AlgorithmPlugin` interface (`score 0–100`, `bias`, `confidence`, `weightMultiplier`).
+- Feature Aggregator merges plugin outputs into 8 configurable weighted dimensions with default weights: Trend (20%), Market Structure (20%), Liquidity (15%), Volume (15%), Momentum (10%), Order Flow (10%), Risk (5%), News (5%).
+- Low-quality setup filters automatically downgrade weak signals to `NEUTRAL` when R:R is below minimum, Choppiness is too high, Confidence is below threshold, or high-impact macro news is imminent.
+- New algorithms can be added via `AlgorithmRegistry.register(...)` without modifying core agent logic.
+
+6. ALL 140 ALGORITHMS USED (BY CATEGORY)
+- Trend (11): EMA Ribbon (20/50/100/200), SMA, VWMA, Hull MA (HMA), WMA, KAMA, SuperTrend, ADX & Directional Index, Aroon Indicator, Ichimoku Cloud, Parabolic SAR.
+- Momentum (10): RSI, Stochastic RSI, MACD (12/26/9), CCI, ROC, Momentum Oscillator, TRIX, Awesome Oscillator (AO), PPO, DPO.
+- Volume (9): OBV, Chaikin Money Flow (CMF), VWAP, Volume Profile (POC/VAH/VAL), Volume Delta, MFI, Ease of Movement (EOM), Accumulation/Distribution Line, Price Volume Trend (PVT).
+- Volatility (7): ATR, Bollinger Bands, Keltner Channel, Donchian Channel, Standard Deviation, Historical Volatility, Choppiness Index.
+- Smart Money Concepts / SMC (14): Market Structure (HH/HL/LH/LL), BOS, CHOCH, MSS, Liquidity Grab, Equal Highs (EQH), Equal Lows (EQL), Buy-Side Liquidity (BSL), Sell-Side Liquidity (SSL), Internal Range Liquidity (IRL), External Range Liquidity (ERL), Premium Zone, Discount Zone, Equilibrium (50%).
+- Order Flow / Institutional (10): Bullish Order Block, Bearish Order Block, Breaker Block, Mitigation Block, Fair Value Gap (FVG), Inverse FVG (IFVG), Price Imbalance Intensity, Balanced Price Range (BPR), Rejection Block, Volume Imbalance.
+- Support & Resistance (9): Swing High Resistance, Swing Low Support, Classic Pivot Points, Fibonacci Retracement (0.382–0.786), Fibonacci Extension (1.272/1.618), Trendline Detection, Dynamic Support (EMA 50/200), Dynamic Resistance (EMA 200), Price Channel Detection.
+- Candlestick Recognition (12): Engulfing, Pin Bar, Hammer, Shooting Star, Doji, Morning Star, Evening Star, Three White Soldiers, Three Black Crows, Harami, Tweezer Top, Tweezer Bottom.
+- Market Statistics (8): ATR %, Daily Range Expansion, Weekly Range Profile, Monthly Macro Range, Volatility %, Gap Detection, Candle Body Ratio, Wick Rejection Ratio.
+- Futures Data (8): Open Interest Trend, Funding Rate Crowding, Long/Short Account Ratio, Liquidation Heatmap Clusters, Taker Buy/Sell Ratio, Futures Basis Spread, Mark Price Divergence, Index Price Anchor.
+- Multi-Timeframe (5): MTF Trend Alignment, HTF Structure Confirmation, LTF Precision Entry Trigger, Fractal Alignment, Multi-Timeframe BOS.
+- Chart Patterns (12): Ascending Triangle, Descending Triangle, Symmetrical Triangle, Bull/Bear Flag, Pennant, Cup and Handle, Double Top, Double Bottom, Head and Shoulders, Inverse Head and Shoulders, Rising/Falling Wedge, Rectangle Range.
+- Machine Learning Features (9): XGBoost, LightGBM, CatBoost, Random Forest, Logistic Regression, TCN, Time-Series Transformer, LSTM, GRU.
+- Risk Management (9): Position Sizing Engine, Kelly Criterion, Fixed Fractional Risk, Max Drawdown Guard, Risk-Reward Ratio, Volatility-Adjusted Sizing, ATR Stop Loss, Dynamic Trailing Stop, Break-Even Trigger.
+- News & Sentiment (7): Crypto Fear & Greed Index, Economic Calendar Event Guard, News Headlines Sentiment, Social Media Sentiment, Whale Transactions Flow, Exchange Inflow/Outflow, Stablecoin Flow.
+
+7. MICROSERVICES, SECURITY, INFRASTRUCTURE & TESTS
+- `api-gateway` (port 4000): REST API, JWT authentication, RBAC (`admin`, `trader`, `viewer`), Helmet, CORS, rate limiting, and OpenAPI JSON (`/api/docs.json`).
+- `ws-gateway` (port 4001): Real-time WebSocket subscriptions per `exchange:marketType:symbol:timeframe` + Redis Pub/Sub live push.
+- `market-data-service` (port 4002): Exchange WS/REST connectors + Redis Streams candle publisher.
+- `ai-orchestrator` (port 4003): Runs all agents, Feature Engine, Probability Engine, and hot-reloads strategy config via Redis Pub/Sub.
+- `worker-service` (port 4004): BullMQ workers for historical backtests, sentiment polling, and trade outcome evaluation.
+- `llm-service` (port 4005): Runtime-selectable provider adapter for OpenAI, Qwen, Llama (Ollama/vLLM), DeepSeek, or deterministic mock mode.
+- `ml-service` (port 4006): Python FastAPI `/predict` endpoint for ML probability & feature importance.
+- Observability & DevOps: Docker Compose (`postgres`/TimescaleDB, `redis`, all services), Prometheus metrics (`/metrics`), Grafana datasource provisioning, OpenTelemetry Collector, and GitHub Actions CI.
+- Verified with `npm run build`, `npm run typecheck` (13 workspaces), `npm run lint` (0 errors), and `npm test` (3 test suites, 9 tests passing).

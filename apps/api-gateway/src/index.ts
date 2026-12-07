@@ -4,21 +4,30 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { createDefaultStrategyConfig, getEnv } from '@trading-agent/config';
+import { createDefaultGraphConfig, createDefaultStrategyConfig, getEnv } from '@trading-agent/config';
 import { createLogger, createServiceMetrics } from '@trading-agent/logger';
 import {
   createPgPool,
   createRedisClient,
+  GraphConfigRepository,
+  KnowledgeRepository,
+  MemoryRepository,
   RecommendationRepository,
   runMigrations,
   StrategyConfigRepository,
+  TraceRepository,
 } from '@trading-agent/database';
 import { MultiAgentOrchestrator } from '@trading-agent/ai-orchestrator';
+import { answerChatWithLangChain, sharedRagStore } from '@trading-agent/llm-service';
 import {
+  GraphRoutingConfigSchema,
+  LANGGRAPH_REDIS_CHANNELS,
   MarketTypeSchema,
   REDIS_CHANNELS,
   SupportedExchangeSchema,
   TimeframeSchema,
+  type GraphExecutionTrace,
+  type GraphRoutingConfig,
   type ScoringDimension,
   type StrategyConfig,
 } from '@trading-agent/shared-types';
@@ -30,12 +39,18 @@ const metrics = createServiceMetrics('api-gateway');
 const pool = createPgPool();
 const redis = createRedisClient();
 const configRepo = new StrategyConfigRepository(pool, redis);
+const graphConfigRepo = new GraphConfigRepository(pool, redis);
+const knowledgeRepo = new KnowledgeRepository(pool);
+const memoryRepo = new MemoryRepository(pool, redis);
 const recRepo = new RecommendationRepository(pool);
-const orchestrator = new MultiAgentOrchestrator();
+const traceRepo = new TraceRepository(pool);
+const orchestrator = new MultiAgentOrchestrator(undefined, undefined, memoryRepo);
 
 let activeConfig: StrategyConfig = createDefaultStrategyConfig(
   orchestrator.registry.buildDefaultRuntimeConfigs(),
 );
+let activeGraphConfig: GraphRoutingConfig = createDefaultGraphConfig();
+const recentTraces: GraphExecutionTrace[] = [];
 
 // Demo/in-memory user store backed by Postgres when available
 const localUsers = new Map<string, { id: string; email: string; passwordHash: string; role: 'admin' | 'trader' | 'viewer' }>();
@@ -64,7 +79,7 @@ async function getMarketSnapshot(
   symbol: string,
   timeframe: z.infer<typeof TimeframeSchema>,
 ) {
-  const mdsUrl = `http://localhost:${env.MARKET_DATA_PORT}/api/internal/market?exchange=${exchange}&marketType=${marketType}&symbol=${symbol}&timeframe=${timeframe}`;
+  const mdsUrl = `${env.MARKET_DATA_SERVICE_URL}/api/internal/market?exchange=${exchange}&marketType=${marketType}&symbol=${symbol}&timeframe=${timeframe}`;
   try {
     const res = await fetch(mdsUrl, { signal: AbortSignal.timeout(4000) });
     if (res.ok) return (await res.json()) as { candles: never[]; futures?: never };
@@ -178,6 +193,7 @@ export function createApiApp() {
 
       const { candles, futures } = await getMarketSnapshot(exchange, marketType, symbol, timeframe);
       orchestrator.updateStrategyConfig(activeConfig);
+      orchestrator.updateGraphConfig(activeGraphConfig);
       const snapshot = await orchestrator.analyze({
         exchange,
         marketType,
@@ -189,6 +205,11 @@ export function createApiApp() {
 
       metrics.eventsProcessed.inc({ service: 'api-gateway', event: 'analysis_served' });
       void recRepo.saveSnapshot(snapshot).catch(() => undefined);
+      if (snapshot.graphTrace) {
+        recentTraces.unshift(snapshot.graphTrace);
+        if (recentTraces.length > 30) recentTraces.pop();
+        void traceRepo.saveTrace(snapshot.graphTrace).catch(() => undefined);
+      }
       if (redis.status === 'ready') {
         void redis.publish(REDIS_CHANNELS.PUBSUB_ANALYSIS_READY, JSON.stringify(snapshot));
       }
@@ -300,6 +321,115 @@ export function createApiApp() {
     res.json({ config: activeConfig });
   });
 
+  // --- LangGraph Routing Config, Nodes, RAG & Execution Traces ---
+  app.get('/api/v1/config/graph', (_req, res) => {
+    res.json({ graphConfig: activeGraphConfig });
+  });
+
+  app.put('/api/v1/config/graph', async (req, res) => {
+    const parsed = GraphRoutingConfigSchema.safeParse({
+      ...activeGraphConfig,
+      ...(req.body as Record<string, unknown>),
+      updatedAt: new Date().toISOString(),
+    });
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.flatten() });
+      return;
+    }
+    activeGraphConfig = parsed.data;
+    orchestrator.updateGraphConfig(activeGraphConfig);
+    await graphConfigRepo.save(activeGraphConfig, 'api').catch(() => undefined);
+    if (redis.status === 'ready') {
+      await redis.publish(
+        LANGGRAPH_REDIS_CHANNELS.PUBSUB_GRAPH_CONFIG_UPDATED,
+        JSON.stringify(activeGraphConfig),
+      );
+    }
+    res.json({ graphConfig: activeGraphConfig });
+  });
+
+  app.put('/api/v1/config/graph/nodes/:nodeId', async (req, res) => {
+    const nodeId = req.params.nodeId;
+    const existing = activeGraphConfig.nodes[nodeId];
+    if (!existing) {
+      res.status(404).json({ error: `Unknown graph node: ${nodeId}` });
+      return;
+    }
+    const patchSchema = z.object({
+      enabled: z.boolean().optional(),
+      priority: z.number().min(1).max(100).optional(),
+      parallelGroup: z.number().int().min(1).max(10).optional(),
+      timeoutMs: z.number().int().min(50).max(30_000).optional(),
+      retries: z.number().int().min(0).max(3).optional(),
+      profile: z
+        .object({
+          role: z.string().optional(),
+          goal: z.string().optional(),
+          backstory: z.string().optional(),
+          verbose: z.boolean().optional(),
+        })
+        .optional(),
+    });
+    const parsed = patchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.flatten() });
+      return;
+    }
+    activeGraphConfig = {
+      ...activeGraphConfig,
+      nodes: {
+        ...activeGraphConfig.nodes,
+        [nodeId]: {
+          ...existing,
+          enabled: parsed.data.enabled ?? existing.enabled,
+          priority: parsed.data.priority ?? existing.priority,
+          parallelGroup: parsed.data.parallelGroup ?? existing.parallelGroup,
+          timeoutMs: parsed.data.timeoutMs ?? existing.timeoutMs,
+          retries: parsed.data.retries ?? existing.retries,
+          profile: {
+            ...existing.profile,
+            ...(parsed.data.profile ?? {}),
+          },
+        },
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    orchestrator.updateGraphConfig(activeGraphConfig);
+    await graphConfigRepo.save(activeGraphConfig, 'api').catch(() => undefined);
+    if (redis.status === 'ready') {
+      await redis.publish(
+        LANGGRAPH_REDIS_CHANNELS.PUBSUB_GRAPH_CONFIG_UPDATED,
+        JSON.stringify(activeGraphConfig),
+      );
+    }
+    res.json({ nodeId, node: activeGraphConfig.nodes[nodeId], graphConfig: activeGraphConfig });
+  });
+
+  app.get('/api/v1/rag/documents', (_req, res) => {
+    res.json({ documents: sharedRagStore.listDocuments() });
+  });
+
+  app.post('/api/v1/rag/documents', async (req, res) => {
+    const schema = z.object({
+      domain: z.enum(['smc', 'ict', 'wyckoff', 'dow_theory', 'risk_management', 'custom']).default('custom'),
+      title: z.string().min(2),
+      tags: z.array(z.string()).default([]),
+      content: z.string().min(10),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.flatten() });
+      return;
+    }
+    const chunk = sharedRagStore.addDocument(parsed.data);
+    await knowledgeRepo.upsertChunk(chunk).catch(() => undefined);
+    res.status(201).json({ document: chunk });
+  });
+
+  app.get('/api/v1/traces', (_req, res) => {
+    res.json({ traces: recentTraces });
+  });
+
   // --- AI Chat ---
   app.post('/api/v1/ai/chat', async (req, res) => {
     try {
@@ -314,13 +444,9 @@ export function createApiApp() {
         return;
       }
     } catch {
-      // Deterministic fallback
+      // Direct in-process LangChain + RAG fallback
     }
-    res.json({
-      reply: `Received question: "${String((req.body as { question?: string }).question ?? '')}". All 140 deterministic features remain active and weighted by your Strategy Studio settings.`,
-      provider: 'mock',
-      model: 'gateway-fallback',
-    });
+    res.json(await answerChatWithLangChain(req.body));
   });
 
   // --- Backtesting ---
@@ -368,6 +494,7 @@ async function startServer() {
   await redis.connect().catch(() => logger.warn('Redis unavailable; using in-memory config'));
   await runMigrations(pool).catch(() => logger.warn('Postgres unavailable; running stateless mode'));
   activeConfig = await configRepo.getActive(activeConfig);
+  activeGraphConfig = await graphConfigRepo.getActive(activeGraphConfig);
   const app = createApiApp();
   app.listen(env.API_PORT, () => {
     logger.info({ port: env.API_PORT }, 'API Gateway listening');

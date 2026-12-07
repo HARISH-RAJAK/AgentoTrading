@@ -22,10 +22,14 @@ import { useTradingStore } from '../store/useTradingStore';
 import {
   askReasoningChat,
   fetchAnalysis,
+  fetchGraphConfig,
   fetchStrategyConfig,
+  ingestRagDocument,
   runBacktest,
   updateAlgorithmConfig,
   updateCategoryWeights,
+  updateGraphConfig,
+  updateGraphNode,
 } from '../api/client';
 
 export const AssistantPanel: React.FC = () => {
@@ -36,6 +40,7 @@ export const AssistantPanel: React.FC = () => {
     context,
     analysis,
     strategyConfig,
+    graphConfig,
     panelOpen,
     panelCollapsed,
     overlaysEnabled,
@@ -45,6 +50,7 @@ export const AssistantPanel: React.FC = () => {
     wsStatus,
     setAnalysis,
     setStrategyConfig,
+    setGraphConfig,
     setPanelOpen,
     setPanelCollapsed,
     toggleOverlays,
@@ -66,6 +72,8 @@ export const AssistantPanel: React.FC = () => {
   const [featureSearch, setFeatureSearch] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [chatLog, setChatLog] = useState<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
+  const [ragTitle, setRagTitle] = useState('');
+  const [ragContent, setRagContent] = useState('');
 
   const analysisQuery = useQuery({
     queryKey: ['analysis', context.exchange, context.marketType, context.symbol, context.timeframe],
@@ -85,6 +93,15 @@ export const AssistantPanel: React.FC = () => {
   useEffect(() => {
     if (configQuery.data?.config) setStrategyConfig(configQuery.data.config);
   }, [configQuery.data, setStrategyConfig]);
+
+  const graphConfigQuery = useQuery({
+    queryKey: ['graph-config'],
+    queryFn: () => fetchGraphConfig(apiUrl),
+  });
+
+  useEffect(() => {
+    if (graphConfigQuery.data?.graphConfig) setGraphConfig(graphConfigQuery.data.graphConfig);
+  }, [graphConfigQuery.data, setGraphConfig]);
 
   // WebSocket live subscription
   useEffect(() => {
@@ -113,6 +130,8 @@ export const AssistantPanel: React.FC = () => {
             setAnalysis(msg.data as typeof analysis & object);
           } else if (msg.event === 'config_updated' && msg.data) {
             setStrategyConfig(msg.data as typeof strategyConfig & object);
+          } else if (msg.event === 'graph_config_updated' && msg.data) {
+            setGraphConfig(msg.data as typeof graphConfig & object);
           }
         } catch {
           // Ignore malformed frame
@@ -164,6 +183,35 @@ export const AssistantPanel: React.FC = () => {
 
   const backtestMutation = useMutation({
     mutationFn: () => runBacktest(apiUrl, context),
+  });
+
+  const graphNodeMutation = useMutation({
+    mutationFn: (vars: { nodeId: string; enabled?: boolean; verbose?: boolean }) =>
+      updateGraphNode(apiUrl, vars.nodeId, {
+        enabled: vars.enabled,
+        profile: vars.verbose !== undefined ? { verbose: vars.verbose } : undefined,
+      }),
+    onSuccess: (res) => setGraphConfig(res.graphConfig),
+  });
+
+  const graphConfigMutation = useMutation({
+    mutationFn: (patch: Parameters<typeof updateGraphConfig>[1]) =>
+      updateGraphConfig(apiUrl, patch),
+    onSuccess: (res) => setGraphConfig(res.graphConfig),
+  });
+
+  const ragMutation = useMutation({
+    mutationFn: () =>
+      ingestRagDocument(apiUrl, {
+        domain: 'custom',
+        title: ragTitle.trim(),
+        tags: ['custom', context.symbol.toLowerCase()],
+        content: ragContent.trim(),
+      }),
+    onSuccess: () => {
+      setRagTitle('');
+      setRagContent('');
+    },
   });
 
   const filteredFeatures = useMemo(() => {
@@ -435,6 +483,50 @@ export const AssistantPanel: React.FC = () => {
 
             {activeTab === 'agents' && (
               <div className="space-y-3">
+                {analysis?.graphTrace && (
+                  <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-emerald-400">
+                        LangGraph Trace ({analysis.graphTrace.totalDurationMs}ms)
+                      </span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase text-amber-300">
+                        Critic: {analysis.graphTrace.criticVerdict} (R{analysis.graphTrace.reflectionCount})
+                      </span>
+                    </div>
+                    {analysis.graphTrace.ragCitations.length > 0 && (
+                      <div className="text-[10px] text-sky-300">
+                        RAG: {analysis.graphTrace.ragCitations.map((c) => c.title).join(' · ')}
+                      </div>
+                    )}
+                    <div className="max-h-36 space-y-1 overflow-y-auto pt-1">
+                      {analysis.graphTrace.nodes.map((n, idx) => (
+                        <div
+                          key={`${n.nodeId}-${idx}`}
+                          className="rounded border border-slate-800/80 bg-slate-950/60 px-2 py-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium text-slate-200">{n.nodeId}</span>
+                            <span
+                              className={`text-[10px] ${
+                                n.status === 'skipped'
+                                  ? 'text-slate-500'
+                                  : n.status === 'failed'
+                                    ? 'text-rose-400'
+                                    : 'text-emerald-400'
+                              }`}
+                            >
+                              {n.status} · {n.durationMs}ms
+                            </span>
+                          </div>
+                          {n.verboseLogs[0] && (
+                            <div className="truncate text-[10px] text-slate-400">{n.verboseLogs[0]}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-1">
                   {(analysis?.agentStatuses ?? []).map((a) => (
                     <div
@@ -488,6 +580,116 @@ export const AssistantPanel: React.FC = () => {
 
             {activeTab === 'studio' && strategyConfig && (
               <div className="space-y-3">
+                {graphConfig && (
+                  <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-amber-400">
+                        LangGraph Agents &amp; Routing
+                      </span>
+                      <label className="flex items-center gap-1 text-[10px] text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={graphConfig.fastTickSkipLlm}
+                          onChange={(e) =>
+                            graphConfigMutation.mutate({ fastTickSkipLlm: e.target.checked })
+                          }
+                          className="accent-amber-500"
+                        />
+                        <span>Fast Tick Mode</span>
+                      </label>
+                    </div>
+                    <div className="max-h-36 space-y-1 overflow-y-auto">
+                      {Object.entries(graphConfig.nodes).map(([nodeId, node]) => (
+                        <div
+                          key={nodeId}
+                          className="flex items-center justify-between rounded px-1.5 py-1 text-[11px] hover:bg-slate-800/70"
+                        >
+                          <div className="min-w-0 pr-2">
+                            <div className="truncate font-medium text-slate-200">{node.profile.name}</div>
+                            <div className="truncate text-[9.5px] text-slate-400">{node.profile.role}</div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() =>
+                                graphNodeMutation.mutate({
+                                  nodeId,
+                                  verbose: !node.profile.verbose,
+                                })
+                              }
+                              className={`rounded px-1.5 py-0.5 text-[9.5px] ${
+                                node.profile.verbose
+                                  ? 'bg-sky-500/20 text-sky-300'
+                                  : 'bg-slate-800 text-slate-500'
+                              }`}
+                            >
+                              verbose
+                            </button>
+                            <input
+                              type="checkbox"
+                              checked={node.enabled}
+                              onChange={(e) =>
+                                graphNodeMutation.mutate({ nodeId, enabled: e.target.checked })
+                              }
+                              className="accent-emerald-500"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="space-y-1 border-t border-slate-800 pt-2">
+                      <div className="text-[10px] font-semibold text-slate-400">Conditional Routing Rules</div>
+                      {graphConfig.rules.map((rule, rIdx) => (
+                        <label
+                          key={rule.id}
+                          className="flex items-center justify-between text-[10.5px] text-slate-300"
+                        >
+                          <span className="truncate pr-2">{rule.name}</span>
+                          <input
+                            type="checkbox"
+                            checked={rule.enabled}
+                            onChange={(e) => {
+                              const nextRules = graphConfig.rules.map((r, idx) =>
+                                idx === rIdx ? { ...r, enabled: e.target.checked } : r,
+                              );
+                              graphConfigMutation.mutate({ rules: nextRules });
+                            }}
+                            className="accent-amber-500"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+                  <div className="text-[11px] font-semibold text-sky-400">
+                    Add RAG Strategy Playbook
+                  </div>
+                  <input
+                    value={ragTitle}
+                    onChange={(e) => setRagTitle(e.target.value)}
+                    placeholder="Playbook title (e.g. London Killzone Sweep)"
+                    className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-[11px] outline-none focus:border-sky-500"
+                  />
+                  <textarea
+                    rows={2}
+                    value={ragContent}
+                    onChange={(e) => setRagContent(e.target.value)}
+                    placeholder="Strategy rules for ChiefReasoningAgent RAG..."
+                    className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-[11px] outline-none focus:border-sky-500"
+                  />
+                  <button
+                    onClick={() => {
+                      if (ragTitle.trim().length >= 2 && ragContent.trim().length >= 10) {
+                        ragMutation.mutate();
+                      }
+                    }}
+                    className="w-full rounded-lg bg-sky-600 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+                  >
+                    {ragMutation.isPending ? 'Indexing...' : 'Save to RAG Knowledge'}
+                  </button>
+                </div>
+
                 <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
                   <div className="text-[11px] font-semibold text-emerald-400">
                     Live Scoring Weights (Zero-Restart)

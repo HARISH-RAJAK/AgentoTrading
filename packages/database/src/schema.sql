@@ -97,3 +97,61 @@ CREATE TABLE IF NOT EXISTS backtest_runs (
   status TEXT NOT NULL DEFAULT 'completed',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- pgvector optional extension for RAG knowledge & semantic long-term memory
+DO $$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS vector;
+EXCEPTION
+  WHEN OTHERS THEN
+    RAISE NOTICE 'pgvector extension not installed; using JSONB/lexicon RAG fallback.';
+END
+$$;
+
+CREATE TABLE IF NOT EXISTS graph_configs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  config_json JSONB NOT NULL,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_chunks (
+  id UUID PRIMARY KEY,
+  domain TEXT NOT NULL,
+  title TEXT NOT NULL,
+  tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  content TEXT NOT NULL,
+  embedding_json JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_domain ON knowledge_chunks (domain);
+
+CREATE TABLE IF NOT EXISTS memory_lessons (
+  id UUID PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  regime TEXT NOT NULL,
+  action TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('win', 'loss', 'breakeven')),
+  realized_rr DOUBLE PRECISION NOT NULL DEFAULT 0,
+  lesson TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_memory_lessons_symbol ON memory_lessons (symbol, timeframe, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS execution_traces (
+  run_id UUID PRIMARY KEY,
+  thread_id TEXT NOT NULL,
+  trigger_type TEXT NOT NULL,
+  reflection_count INT NOT NULL DEFAULT 0,
+  critic_verdict TEXT NOT NULL,
+  total_duration_ms DOUBLE PRECISION NOT NULL,
+  trace_json JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_execution_traces_thread ON execution_traces (thread_id, created_at DESC);

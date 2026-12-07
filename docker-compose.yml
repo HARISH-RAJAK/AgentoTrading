@@ -125,6 +125,7 @@ services:
       DATABASE_URL: postgresql://${PG_USER:-trading_user}:${PG_PASSWORD:-trading_pass}@postgres:5432/${PG_DATABASE:-trading_ai}
       REDIS_URL: redis://redis:6379
       LLM_SERVICE_URL: http://llm-service:4005
+      MARKET_DATA_SERVICE_URL: http://market-data-service:4002
       MARKET_DATA_PORT: 4002
       API_PORT: 4000
       JWT_SECRET: ${JWT_SECRET:-change-this-super-secret-jwt-key-in-production}

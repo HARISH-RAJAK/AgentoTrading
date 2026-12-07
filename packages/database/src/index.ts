@@ -7,7 +7,11 @@ import { getEnv } from '@trading-agent/config';
 import { createLogger } from '@trading-agent/logger';
 import type {
   AnalysisSnapshot,
+  GraphExecutionTrace,
+  GraphRoutingConfig,
+  MemoryLesson,
   OHLCVCandle,
+  RAGDocumentChunk,
   StrategyConfig,
   SupportedExchange,
   MarketType,
@@ -237,5 +241,180 @@ export class RecommendationRepository {
           limit,
         ]);
     return res.rows;
+  }
+}
+
+export class GraphConfigRepository {
+  constructor(
+    private readonly pool: Pool,
+    private readonly redis?: Redis,
+  ) {}
+
+  private readonly cacheKey = 'config:graph:active';
+
+  async getActive(fallback: GraphRoutingConfig): Promise<GraphRoutingConfig> {
+    if (this.redis && this.redis.status === 'ready') {
+      const cached = await this.redis.get(this.cacheKey);
+      if (cached) return JSON.parse(cached) as GraphRoutingConfig;
+    }
+    try {
+      const res = await this.pool.query<{ config_json: GraphRoutingConfig }>(
+        'SELECT config_json FROM graph_configs WHERE is_active = TRUE ORDER BY updated_at DESC LIMIT 1',
+      );
+      if (res.rows[0]?.config_json) {
+        const cfg = res.rows[0].config_json;
+        if (this.redis && this.redis.status === 'ready') {
+          await this.redis.set(this.cacheKey, JSON.stringify(cfg), 'EX', 300);
+        }
+        return cfg;
+      }
+    } catch (err) {
+      logger.warn({ err }, 'Failed reading graph_configs; using fallback');
+    }
+    return fallback;
+  }
+
+  async save(config: GraphRoutingConfig, updatedBy = 'system'): Promise<GraphRoutingConfig> {
+    const next: GraphRoutingConfig = { ...config, updatedAt: new Date().toISOString() };
+    await this.pool.query(
+      `INSERT INTO graph_configs (id, name, is_active, config_json, updated_by, updated_at)
+       VALUES ($1, $2, TRUE, $3::jsonb, $4, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         name = EXCLUDED.name,
+         config_json = EXCLUDED.config_json,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()`,
+      [next.id, next.name, JSON.stringify(next), updatedBy],
+    );
+    if (this.redis && this.redis.status === 'ready') {
+      await this.redis.set(this.cacheKey, JSON.stringify(next), 'EX', 300);
+    }
+    return next;
+  }
+}
+
+export class MemoryRepository {
+  constructor(
+    private readonly pool: Pool,
+    private readonly redis?: Redis,
+  ) {}
+
+  async saveLesson(lesson: MemoryLesson): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO memory_lessons (id, symbol, timeframe, regime, action, outcome, realized_rr, lesson)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        lesson.id,
+        lesson.symbol.toUpperCase(),
+        lesson.timeframe,
+        lesson.regime,
+        lesson.action,
+        lesson.outcome,
+        lesson.realizedRr,
+        lesson.lesson,
+      ],
+    );
+  }
+
+  async getRecentLessons(symbol: string, limit = 10): Promise<MemoryLesson[]> {
+    const res = await this.pool.query<{
+      id: string;
+      symbol: string;
+      timeframe: string;
+      regime: string;
+      action: string;
+      outcome: 'win' | 'loss' | 'breakeven';
+      realized_rr: number;
+      lesson: string;
+      created_at: Date;
+    }>(
+      'SELECT * FROM memory_lessons WHERE symbol = $1 ORDER BY created_at DESC LIMIT $2',
+      [symbol.toUpperCase(), limit],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      symbol: r.symbol,
+      timeframe: r.timeframe,
+      regime: r.regime,
+      action: r.action,
+      outcome: r.outcome,
+      realizedRr: Number(r.realized_rr),
+      lesson: r.lesson,
+      createdAt: new Date(r.created_at).getTime(),
+    }));
+  }
+
+  async setSessionNotes(threadId: string, notes: string[]): Promise<void> {
+    if (this.redis && this.redis.status === 'ready') {
+      await this.redis.set(`memory:short:${threadId}`, JSON.stringify(notes.slice(-20)), 'EX', 3600 * 12);
+    }
+  }
+
+  async getSessionNotes(threadId: string): Promise<string[]> {
+    if (this.redis && this.redis.status === 'ready') {
+      const raw = await this.redis.get(`memory:short:${threadId}`);
+      if (raw) return JSON.parse(raw) as string[];
+    }
+    return [];
+  }
+}
+
+export class KnowledgeRepository {
+  constructor(private readonly pool: Pool) {}
+
+  async upsertChunk(chunk: RAGDocumentChunk, embedding?: number[]): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO knowledge_chunks (id, domain, title, tags, content, embedding_json)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6::jsonb)
+       ON CONFLICT (id) DO UPDATE SET
+         title = EXCLUDED.title,
+         tags = EXCLUDED.tags,
+         content = EXCLUDED.content,
+         embedding_json = COALESCE(EXCLUDED.embedding_json, knowledge_chunks.embedding_json)`,
+      [
+        chunk.id,
+        chunk.domain,
+        chunk.title,
+        JSON.stringify(chunk.tags),
+        chunk.content,
+        embedding ? JSON.stringify(embedding) : null,
+      ],
+    );
+  }
+
+  async listChunks(domain?: string): Promise<RAGDocumentChunk[]> {
+    const res = domain
+      ? await this.pool.query('SELECT id, domain, title, tags, content, created_at FROM knowledge_chunks WHERE domain = $1', [domain])
+      : await this.pool.query('SELECT id, domain, title, tags, content, created_at FROM knowledge_chunks');
+    return res.rows.map((r: Record<string, unknown>) => ({
+      id: String(r.id),
+      domain: r.domain as RAGDocumentChunk['domain'],
+      title: String(r.title),
+      tags: (r.tags as string[]) ?? [],
+      content: String(r.content),
+      createdAt: r.created_at ? new Date(String(r.created_at)).toISOString() : undefined,
+    }));
+  }
+}
+
+export class TraceRepository {
+  constructor(private readonly pool: Pool) {}
+
+  async saveTrace(trace: GraphExecutionTrace): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO execution_traces (run_id, thread_id, trigger_type, reflection_count, critic_verdict, total_duration_ms, trace_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+       ON CONFLICT (run_id) DO NOTHING`,
+      [
+        trace.runId,
+        trace.threadId,
+        trace.triggerType,
+        trace.reflectionCount,
+        trace.criticVerdict,
+        trace.totalDurationMs,
+        JSON.stringify(trace),
+      ],
+    );
   }
 }

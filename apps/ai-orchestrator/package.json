@@ -17,11 +17,15 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@langchain/core": "^1.5.2",
+    "@langchain/langgraph": "^1.7.7",
     "@trading-agent/algorithm-plugins": "*",
     "@trading-agent/config": "*",
     "@trading-agent/database": "*",
+    "@trading-agent/llm-service": "*",
     "@trading-agent/logger": "*",
     "@trading-agent/math-core": "*",
+    "@trading-agent/rag-knowledge": "*",
     "@trading-agent/shared-types": "*",
     "express": "^4.21.2"
   },

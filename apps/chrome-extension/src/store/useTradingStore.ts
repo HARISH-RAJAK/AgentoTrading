@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   AnalysisSnapshot,
+  GraphRoutingConfig,
   MarketType,
   StrategyConfig,
   SupportedExchange,
@@ -30,6 +31,7 @@ interface TradingState {
   context: DetectedChartContext;
   analysis: AnalysisSnapshot | null;
   strategyConfig: StrategyConfig | null;
+  graphConfig: GraphRoutingConfig | null;
   panelOpen: boolean;
   panelCollapsed: boolean;
   overlaysEnabled: boolean;
@@ -45,6 +47,7 @@ interface TradingState {
   setContext: (ctx: Partial<DetectedChartContext>) => void;
   setAnalysis: (snap: AnalysisSnapshot) => void;
   setStrategyConfig: (cfg: StrategyConfig) => void;
+  setGraphConfig: (cfg: GraphRoutingConfig) => void;
   setPanelOpen: (open: boolean) => void;
   setPanelCollapsed: (collapsed: boolean) => void;
   toggleOverlays: () => void;
@@ -68,6 +71,7 @@ export const useTradingStore = create<TradingState>((set) => ({
   },
   analysis: null,
   strategyConfig: null,
+  graphConfig: null,
   panelOpen: true,
   panelCollapsed: false,
   overlaysEnabled: true,
@@ -89,6 +93,7 @@ export const useTradingStore = create<TradingState>((set) => ({
   setContext: (ctx) => set((s) => ({ context: { ...s.context, ...ctx } })),
   setAnalysis: (analysis) => set({ analysis }),
   setStrategyConfig: (strategyConfig) => set({ strategyConfig }),
+  setGraphConfig: (graphConfig) => set({ graphConfig }),
   setPanelOpen: (panelOpen) => set({ panelOpen }),
   setPanelCollapsed: (panelCollapsed) => set({ panelCollapsed }),
   toggleOverlays: () => set((s) => ({ overlaysEnabled: !s.overlaysEnabled })),

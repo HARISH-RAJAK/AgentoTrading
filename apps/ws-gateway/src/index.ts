@@ -7,8 +7,10 @@ import { createRedisClient } from '@trading-agent/database';
 import { MultiAgentOrchestrator } from '@trading-agent/ai-orchestrator';
 import {
   ClientSubscriptionSchema,
+  LANGGRAPH_REDIS_CHANNELS,
   REDIS_CHANNELS,
   type AnalysisSnapshot,
+  type GraphRoutingConfig,
   type MarketType,
   type StrategyConfig,
   type SupportedExchange,
@@ -43,7 +45,10 @@ function broadcastRoom(key: string, event: string, data: unknown): void {
   }
 }
 
-async function computeAndPushRoom(meta: RoomKeyMeta): Promise<void> {
+async function computeAndPushRoom(
+  meta: RoomKeyMeta,
+  triggerType: 'tick' | 'manual' = 'tick',
+): Promise<void> {
   const key = roomId(meta);
   try {
     const { fetchOfficialKlines, fetchOfficialFuturesMetrics } = await import(
@@ -63,14 +68,18 @@ async function computeAndPushRoom(meta: RoomKeyMeta): Promise<void> {
         ? await fetchOfficialFuturesMetrics(meta.exchange, meta.symbol, lastPrice)
         : undefined;
 
-    const snapshot = await orchestrator.analyze({
-      exchange: meta.exchange,
-      marketType: meta.marketType,
-      symbol: meta.symbol,
-      timeframe: meta.timeframe,
-      candles,
-      futures,
-    });
+    const snapshot = await orchestrator.analyze(
+      {
+        exchange: meta.exchange,
+        marketType: meta.marketType,
+        symbol: meta.symbol,
+        timeframe: meta.timeframe,
+        candles,
+        futures,
+      },
+      false,
+      triggerType,
+    );
 
     broadcastRoom(key, 'analysis_update', snapshot);
     metrics.eventsProcessed.inc({ service: 'ws-gateway', event: 'analysis_broadcast' });
@@ -115,7 +124,7 @@ async function start() {
         if (msg.type === 'subscribe') {
           rooms.add(key);
           roomMeta.set(key, meta);
-          void computeAndPushRoom(meta);
+          void computeAndPushRoom(meta, 'manual');
         } else if (msg.type === 'unsubscribe') {
           rooms.delete(key);
         }
@@ -135,6 +144,7 @@ async function start() {
     await redisSub.subscribe(
       REDIS_CHANNELS.PUBSUB_ANALYSIS_READY,
       REDIS_CHANNELS.PUBSUB_CONFIG_UPDATED,
+      LANGGRAPH_REDIS_CHANNELS.PUBSUB_GRAPH_CONFIG_UPDATED,
     );
     redisSub.on('message', (channel, payload) => {
       if (channel === REDIS_CHANNELS.PUBSUB_ANALYSIS_READY) {
@@ -147,6 +157,14 @@ async function start() {
         for (const ws of clientRooms.keys()) {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ event: 'config_updated', data: cfg }));
+          }
+        }
+      } else if (channel === LANGGRAPH_REDIS_CHANNELS.PUBSUB_GRAPH_CONFIG_UPDATED) {
+        const gcfg = JSON.parse(payload) as GraphRoutingConfig;
+        orchestrator.updateGraphConfig(gcfg);
+        for (const ws of clientRooms.keys()) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ event: 'graph_config_updated', data: gcfg }));
           }
         }
       }

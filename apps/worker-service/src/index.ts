@@ -3,10 +3,11 @@ import express from 'express';
 import { Worker } from 'bullmq';
 import { getEnv } from '@trading-agent/config';
 import { createLogger, createServiceMetrics } from '@trading-agent/logger';
-import { createPgPool, createRedisClient } from '@trading-agent/database';
+import { createPgPool, createRedisClient, MemoryRepository } from '@trading-agent/database';
 import {
   REDIS_CHANNELS,
   type MarketType,
+  type MemoryLesson,
   type OHLCVCandle,
   type SentimentMetrics,
   type SupportedExchange,
@@ -20,6 +21,7 @@ const env = getEnv();
 const logger = createLogger('worker-service');
 const metrics = createServiceMetrics('worker-service');
 const pool = createPgPool();
+const memoryRepo = new MemoryRepository(pool);
 
 let latestSentiment: SentimentMetrics = {
   fearGreedIndex: 55,
@@ -90,6 +92,22 @@ async function startService() {
       async () => refreshSentiment(),
       { connection: redis },
     );
+
+    new Worker(
+      REDIS_CHANNELS.QUEUE_LEARNING_EVAL,
+      async (job) => {
+        const payload = job.data as Omit<MemoryLesson, 'id' | 'createdAt'>;
+        const lesson: MemoryLesson = {
+          id: randomUUID(),
+          createdAt: Date.now(),
+          ...payload,
+        };
+        await memoryRepo.saveLesson(lesson).catch(() => undefined);
+        metrics.eventsProcessed.inc({ service: 'worker-service', event: 'memory_lesson_saved' });
+        return lesson;
+      },
+      { connection: redis },
+    );
   }
 
   const app = express();
@@ -110,6 +128,22 @@ async function startService() {
 
   app.post('/api/internal/backtest', async (req, res) => {
     const result = await runBacktestSimulation(req.body);
+    if (result.trades.length > 0) {
+      const lastTrade = result.trades[result.trades.length - 1]!;
+      void memoryRepo
+        .saveLesson({
+          id: randomUUID(),
+          symbol: String(req.body.symbol ?? 'BTCUSDT').toUpperCase(),
+          timeframe: String(req.body.timeframe ?? '15m'),
+          regime: 'backtest',
+          action: lastTrade.side.toUpperCase(),
+          outcome: lastTrade.outcome,
+          realizedRr: lastTrade.rr,
+          lesson: `Backtest WinRate=${result.metrics.winRatePct}%, Sharpe=${result.metrics.sharpeRatio}, MaxDD=${result.metrics.maxDrawdownPct}%`,
+          createdAt: Date.now(),
+        })
+        .catch(() => undefined);
+    }
     res.json(result);
   });
 

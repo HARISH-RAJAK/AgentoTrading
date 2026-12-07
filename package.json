@@ -8,7 +8,7 @@
     "apps/*"
   ],
   "scripts": {
-    "build:packages": "npm run build -w @trading-agent/shared-types && npm run build -w @trading-agent/config && npm run build -w @trading-agent/logger && npm run build -w @trading-agent/database && npm run build -w @trading-agent/math-core && npm run build -w @trading-agent/algorithm-plugins",
+    "build:packages": "npm run build -w @trading-agent/shared-types && npm run build -w @trading-agent/config && npm run build -w @trading-agent/logger && npm run build -w @trading-agent/database && npm run build -w @trading-agent/math-core && npm run build -w @trading-agent/algorithm-plugins && npm run build -w @trading-agent/rag-knowledge",
     "build:apps": "npm run build -w @trading-agent/market-data-service && npm run build -w @trading-agent/llm-service && npm run build -w @trading-agent/ai-orchestrator && npm run build -w @trading-agent/worker-service && npm run build -w @trading-agent/api-gateway && npm run build -w @trading-agent/ws-gateway && npm run build -w @trading-agent/chrome-extension",
     "build": "npm run build:packages && npm run build:apps",
     "typecheck": "npm run typecheck --workspaces --if-present",

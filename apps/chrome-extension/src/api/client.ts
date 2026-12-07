@@ -1,5 +1,7 @@
 import type {
   AnalysisSnapshot,
+  GraphRoutingConfig,
+  RAGDocumentChunk,
   ScoringDimension,
   StrategyConfig,
 } from '@trading-agent/shared-types';
@@ -55,6 +57,54 @@ export async function updateAlgorithmConfig(
     body: JSON.stringify(patch),
   });
   if (!res.ok) throw new Error(`Algorithm update HTTP ${res.status}`);
+}
+
+export async function fetchGraphConfig(
+  apiUrl: string,
+): Promise<{ graphConfig: GraphRoutingConfig }> {
+  const res = await fetch(`${apiUrl}/api/v1/config/graph`);
+  if (!res.ok) throw new Error(`Graph config HTTP ${res.status}`);
+  return (await res.json()) as { graphConfig: GraphRoutingConfig };
+}
+
+export async function updateGraphNode(
+  apiUrl: string,
+  nodeId: string,
+  patch: { enabled?: boolean; profile?: { verbose?: boolean } },
+): Promise<{ graphConfig: GraphRoutingConfig }> {
+  const res = await fetch(`${apiUrl}/api/v1/config/graph/nodes/${encodeURIComponent(nodeId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`Graph node update HTTP ${res.status}`);
+  return (await res.json()) as { graphConfig: GraphRoutingConfig };
+}
+
+export async function updateGraphConfig(
+  apiUrl: string,
+  patch: Partial<GraphRoutingConfig>,
+): Promise<{ graphConfig: GraphRoutingConfig }> {
+  const res = await fetch(`${apiUrl}/api/v1/config/graph`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`Graph config update HTTP ${res.status}`);
+  return (await res.json()) as { graphConfig: GraphRoutingConfig };
+}
+
+export async function ingestRagDocument(
+  apiUrl: string,
+  doc: { domain: RAGDocumentChunk['domain']; title: string; tags: string[]; content: string },
+): Promise<{ document: RAGDocumentChunk }> {
+  const res = await fetch(`${apiUrl}/api/v1/rag/documents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(doc),
+  });
+  if (!res.ok) throw new Error(`RAG upload HTTP ${res.status}`);
+  return (await res.json()) as { document: RAGDocumentChunk };
 }
 
 export async function askReasoningChat(

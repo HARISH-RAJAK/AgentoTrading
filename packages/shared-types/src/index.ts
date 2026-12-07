@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { GraphExecutionTrace } from './langgraph.js';
+export * from './langgraph.js';
 
 export const SupportedExchangeSchema = z.enum(['binance', 'bybit', 'okx', 'tradingview']);
 export type SupportedExchange = z.infer<typeof SupportedExchangeSchema>;
@@ -314,6 +316,7 @@ export interface AnalysisSnapshot {
   agentStatuses: AgentStatusSnapshot[];
   futures?: FuturesMetrics;
   sentiment?: SentimentMetrics;
+  graphTrace?: GraphExecutionTrace;
   reasoning: {
     summary: string;
     bullCase: string[];

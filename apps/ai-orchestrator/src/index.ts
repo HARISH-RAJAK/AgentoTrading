@@ -1,14 +1,19 @@
 import express from 'express';
-import { getEnv, createDefaultStrategyConfig } from '@trading-agent/config';
+import { getEnv, createDefaultGraphConfig, createDefaultStrategyConfig } from '@trading-agent/config';
 import { createLogger, createServiceMetrics } from '@trading-agent/logger';
 import {
   createPgPool,
   createRedisClient,
+  GraphConfigRepository,
+  MemoryRepository,
   RecommendationRepository,
   StrategyConfigRepository,
+  TraceRepository,
 } from '@trading-agent/database';
 import {
+  LANGGRAPH_REDIS_CHANNELS,
   REDIS_CHANNELS,
+  type GraphRoutingConfig,
   type MarketContext,
   type StrategyConfig,
 } from '@trading-agent/shared-types';
@@ -26,30 +31,41 @@ async function startService() {
   const redis = createRedisClient();
   const redisSub = createRedisClient();
   const configRepo = new StrategyConfigRepository(pool, redis);
+  const graphConfigRepo = new GraphConfigRepository(pool, redis);
+  const memoryRepo = new MemoryRepository(pool, redis);
   const recRepo = new RecommendationRepository(pool);
+  const traceRepo = new TraceRepository(pool);
 
-  const orchestrator = new MultiAgentOrchestrator();
+  const orchestrator = new MultiAgentOrchestrator(undefined, undefined, memoryRepo);
   const defaultCfg = createDefaultStrategyConfig(
     orchestrator.registry.buildDefaultRuntimeConfigs(),
   );
+  const defaultGraphCfg = createDefaultGraphConfig();
 
   await redis.connect().catch(() => logger.warn('Redis unavailable; using local config'));
   await redisSub.connect().catch(() => undefined);
 
-  const activeCfg = await configRepo.getActive(defaultCfg);
-  orchestrator.updateStrategyConfig(activeCfg);
+  orchestrator.updateStrategyConfig(await configRepo.getActive(defaultCfg));
+  orchestrator.updateGraphConfig(await graphConfigRepo.getActive(defaultGraphCfg));
 
   if (redisSub.status === 'ready') {
-    await redisSub.subscribe(REDIS_CHANNELS.PUBSUB_CONFIG_UPDATED);
+    await redisSub.subscribe(
+      REDIS_CHANNELS.PUBSUB_CONFIG_UPDATED,
+      LANGGRAPH_REDIS_CHANNELS.PUBSUB_GRAPH_CONFIG_UPDATED,
+    );
     redisSub.on('message', (channel, payload) => {
-      if (channel === REDIS_CHANNELS.PUBSUB_CONFIG_UPDATED) {
-        try {
+      try {
+        if (channel === REDIS_CHANNELS.PUBSUB_CONFIG_UPDATED) {
           const next = JSON.parse(payload) as StrategyConfig;
           orchestrator.updateStrategyConfig(next);
           logger.info({ configId: next.id }, 'Hot-reloaded strategy config via Pub/Sub');
-        } catch (err) {
-          logger.warn({ err }, 'Invalid config update message');
+        } else if (channel === LANGGRAPH_REDIS_CHANNELS.PUBSUB_GRAPH_CONFIG_UPDATED) {
+          const nextGraph = JSON.parse(payload) as GraphRoutingConfig;
+          orchestrator.updateGraphConfig(nextGraph);
+          logger.info({ configId: nextGraph.id }, 'Hot-reloaded LangGraph config via Pub/Sub');
         }
+      } catch (err) {
+        logger.warn({ err }, 'Invalid config update message');
       }
     });
   }
@@ -93,8 +109,17 @@ async function startService() {
       const snapshot = await orchestrator.analyze(ctx);
       metrics.eventsProcessed.inc({ service: 'ai-orchestrator', event: 'analysis_completed' });
       void recRepo.saveSnapshot(snapshot).catch(() => undefined);
+      if (snapshot.graphTrace) {
+        void traceRepo.saveTrace(snapshot.graphTrace).catch(() => undefined);
+      }
       if (redis.status === 'ready') {
         void redis.publish(REDIS_CHANNELS.PUBSUB_ANALYSIS_READY, JSON.stringify(snapshot));
+        if (snapshot.graphTrace) {
+          void redis.publish(
+            LANGGRAPH_REDIS_CHANNELS.PUBSUB_TRACE_EVENT,
+            JSON.stringify(snapshot.graphTrace),
+          );
+        }
       }
       res.json(snapshot);
     } catch (err) {

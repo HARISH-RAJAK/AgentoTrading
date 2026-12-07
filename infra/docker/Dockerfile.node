@@ -7,6 +7,10 @@ COPY apps ./apps
 
 RUN npm install --ignore-scripts
 RUN npm run build:packages
+RUN npm run build -w @trading-agent/market-data-service \
+  && npm run build -w @trading-agent/llm-service \
+  && npm run build -w @trading-agent/ai-orchestrator \
+  && npm run build -w @trading-agent/worker-service
 
 ARG SERVICE_WORKSPACE
 RUN npm run build -w ${SERVICE_WORKSPACE}

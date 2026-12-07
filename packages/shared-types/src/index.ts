@@ -85,13 +85,13 @@ export interface FuturesMetrics {
 }
 
 export interface SentimentMetrics {
-  fearGreedIndex: number; // 0..100
-  newsScore: number; // 0..100
-  socialScore: number; // 0..100
-  whaleNetFlowUsd: number;
-  exchangeNetInflowUsd: number;
-  stablecoinNetFlowUsd: number;
-  upcomingHighImpactEvent: boolean;
+  fearGreedIndex?: number; // 0..100
+  newsScore?: number; // 0..100
+  socialScore?: number; // 0..100
+  whaleNetFlowUsd?: number;
+  exchangeNetInflowUsd?: number;
+  stablecoinNetFlowUsd?: number;
+  upcomingHighImpactEvent?: boolean;
   headlines: Array<{ title: string; sentiment: Bias; publishedAt: number }>;
   timestamp: number;
 }
@@ -101,6 +101,7 @@ export interface MarketContext {
   marketType: MarketType;
   symbol: string;
   timeframe: Timeframe;
+  dataSource?: 'live_exchange' | 'synthetic_fallback';
   candles: OHLCVCandle[];
   higherTimeframeCandles?: Partial<Record<Timeframe, OHLCVCandle[]>>;
   futures?: FuturesMetrics;
@@ -121,6 +122,8 @@ export interface FeatureOutput {
   featureId: string;
   name: string;
   category: AlgorithmCategory;
+  description?: string;
+  signalState?: 'active' | 'idle' | 'unavailable';
   rawValue: number | Record<string, number | string | boolean>;
   score: number; // 0..100
   bias: Bias;
@@ -307,6 +310,7 @@ export interface AnalysisSnapshot {
   marketType: MarketType;
   symbol: string;
   timeframe: Timeframe;
+  dataSource?: 'live_exchange' | 'synthetic_fallback';
   currentPrice: number;
   timestamp: number;
   probability: ProbabilityResult;

@@ -6,4 +6,10 @@ declare namespace chrome {
       addListener(callback: () => void): void;
     };
   }
+  namespace tabs {
+    function query(
+      queryInfo: { active?: boolean; currentWindow?: boolean },
+      callback: (tabs: Array<{ url?: string }>) => void,
+    ): void;
+  }
 }

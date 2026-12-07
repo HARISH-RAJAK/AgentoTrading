@@ -44,7 +44,8 @@ export async function runBacktestSimulation(input: {
   windowSize?: number;
 }): Promise<{ metrics: BacktestMetrics; trades: BacktestTrade[]; equityCurve: number[] }> {
   const orchestrator = new MultiAgentOrchestrator(input.config);
-  const windowSize = input.windowSize ?? 80;
+  const windowSize =
+    input.windowSize ?? Math.min(200, Math.max(60, Math.floor(input.candles.length * 0.4)));
   const trades: BacktestTrade[] = [];
   const equityCurve: number[] = [100];
   let equity = 100;
@@ -63,6 +64,7 @@ export async function runBacktestSimulation(input: {
         candles: slice,
       },
       true,
+      'tick',
     );
 
     const act = snap.probability.action;

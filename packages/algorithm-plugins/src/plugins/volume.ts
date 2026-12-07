@@ -13,7 +13,7 @@ import {
   volumeProfile,
   vwap,
 } from '@trading-agent/math-core';
-import { definePlugin, maBiasScore, makeFeature } from '../helpers.js';
+import { definePlugin, formatDynamicPrice, maBiasScore, makeFeature } from '../helpers.js';
 
 export const volumePlugins: AlgorithmPlugin[] = [
   definePlugin({
@@ -66,7 +66,7 @@ export const volumePlugins: AlgorithmPlugin[] = [
       const price = last(ctx.candles)?.close ?? vp.poc;
       const bias = price > vp.vah ? 'bullish' : price < vp.val ? 'bearish' : price > vp.poc ? 'bullish' : 'bearish';
       const score = price > vp.vah ? 82 : price < vp.val ? 18 : price > vp.poc ? 65 : 35;
-      return makeFeature(meta, vp, score, bias, 0.78, cfg, `VP POC=${vp.poc.toFixed(2)}`);
+      return makeFeature(meta, vp, score, bias, 0.78, cfg, `VP POC=${formatDynamicPrice(vp.poc)}`);
     },
   }),
   definePlugin({

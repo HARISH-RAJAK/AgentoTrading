@@ -8,12 +8,13 @@ import {
   SupportedExchangeSchema,
   TimeframeSchema,
 } from '@trading-agent/shared-types';
-import { fetchOfficialFuturesMetrics, fetchOfficialKlines } from './connectors.js';
+import { fetchOfficialFuturesMetrics, fetchOfficialKlinesWithMeta } from './connectors.js';
 import { OfficialExchangeStreamManager } from './wsStreams.js';
 
 export {
   fetchOfficialFuturesMetrics,
   fetchOfficialKlines,
+  fetchOfficialKlinesWithMeta,
   generateDeterministicSeedCandles,
 } from './connectors.js';
 
@@ -44,10 +45,16 @@ app.get('/api/internal/market', async (req, res) => {
   const timeframe = TimeframeSchema.parse(req.query.timeframe ?? '15m');
   const limit = Math.min(Number(req.query.limit ?? 250), 1000);
 
-  const candles = await fetchOfficialKlines(exchange, marketType, symbol, timeframe, limit);
+  const { candles, dataSource } = await fetchOfficialKlinesWithMeta(
+    exchange,
+    marketType,
+    symbol,
+    timeframe,
+    limit,
+  );
   const lastPrice = candles[candles.length - 1]?.close ?? 0;
   const futures =
-    marketType === 'futures'
+    marketType === 'futures' && dataSource === 'live_exchange'
       ? await fetchOfficialFuturesMetrics(exchange, symbol, lastPrice)
       : undefined;
 
@@ -69,7 +76,7 @@ app.get('/api/internal/market', async (req, res) => {
     });
   }
 
-  res.json({ exchange, marketType, symbol, timeframe, candles, futures });
+  res.json({ exchange, marketType, symbol, timeframe, dataSource, candles, futures });
 });
 
 async function start() {

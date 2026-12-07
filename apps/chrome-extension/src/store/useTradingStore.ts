@@ -56,6 +56,7 @@ interface TradingState {
   setActiveTab: (tab: TradingState['activeTab']) => void;
   setWsStatus: (status: TradingState['wsStatus']) => void;
   setAuthToken: (token: string | null) => void;
+  setEndpoints: (apiUrl: string, wsUrl: string) => void;
 }
 
 export const useTradingStore = create<TradingState>((set) => ({
@@ -104,4 +105,5 @@ export const useTradingStore = create<TradingState>((set) => ({
   setActiveTab: (activeTab) => set({ activeTab }),
   setWsStatus: (wsStatus) => set({ wsStatus }),
   setAuthToken: (authToken) => set({ authToken }),
+  setEndpoints: (apiUrl, wsUrl) => set({ apiUrl, wsUrl }),
 }));

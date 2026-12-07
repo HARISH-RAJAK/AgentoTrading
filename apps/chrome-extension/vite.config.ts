@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
 
 export default defineConfig({
+  base: './',
   plugins: [react(), tailwindcss()],
   build: {
     outDir: 'dist',
@@ -11,15 +12,10 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: resolve(__dirname, 'index.html'),
-        content: resolve(__dirname, 'src/content/index.tsx'),
-        background: resolve(__dirname, 'src/background/index.ts'),
       },
       output: {
-        entryFileNames: (chunk) => {
-          if (chunk.name === 'content') return 'content.js';
-          if (chunk.name === 'background') return 'background.js';
-          return 'assets/[name]-[hash].js';
-        },
+        entryFileNames: 'assets/[name]-[hash].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name].[ext]',
       },
     },

@@ -14,6 +14,15 @@ import {
   last,
 } from '@trading-agent/math-core';
 
+function roundPrice(val: number): number {
+  const abs = Math.abs(val);
+  if (abs === 0) return 0;
+  if (abs >= 100) return Number(val.toFixed(2));
+  if (abs >= 1) return Number(val.toFixed(4));
+  if (abs >= 0.01) return Number(val.toFixed(6));
+  return Number(val.toFixed(8));
+}
+
 export function runRiskManagementAgent(ctx: MarketContext, preliminaryBias: Bias): RiskPlan {
   const price = last(ctx.candles)?.close ?? 1;
   const atrVal = last(atr(ctx.candles, 14)) ?? price * 0.012;
@@ -22,10 +31,10 @@ export function runRiskManagementAgent(ctx: MarketContext, preliminaryBias: Bias
   const isShort = preliminaryBias === 'bearish';
   const dir = isShort ? -1 : 1;
 
-  const stopLoss = Number((price - dir * stopDist).toFixed(4));
-  const tp1 = Number((price + dir * stopDist * 1.5).toFixed(4));
-  const tp2 = Number((price + dir * stopDist * 2.5).toFixed(4));
-  const tp3 = Number((price + dir * stopDist * 3.8).toFixed(4));
+  const stopLoss = roundPrice(price - dir * stopDist);
+  const tp1 = roundPrice(price + dir * stopDist * 1.5);
+  const tp2 = roundPrice(price + dir * stopDist * 2.5);
+  const tp3 = roundPrice(price + dir * stopDist * 3.8);
 
   const rr = Number(((Math.abs(tp2 - price)) / Math.max(1e-9, stopDist)).toFixed(2));
   const balance = ctx.accountBalanceUsd ?? 10_000;
@@ -39,7 +48,7 @@ export function runRiskManagementAgent(ctx: MarketContext, preliminaryBias: Bias
   const kellyFractionPct = Number((fullKelly * 0.5).toFixed(2));
 
   return {
-    suggestedEntry: Number(price.toFixed(4)),
+    suggestedEntry: roundPrice(price),
     stopLoss,
     takeProfits: [
       { level: 1, price: tp1, rr: 1.5, allocationPct: 40 },
@@ -51,9 +60,9 @@ export function runRiskManagementAgent(ctx: MarketContext, preliminaryBias: Bias
     positionSizeUsd,
     kellyFractionPct,
     fixedFractionalPct: riskPct,
-    atrStopDistance: Number(stopDist.toFixed(4)),
-    trailingStopActivationPrice: Number((price + dir * stopDist * 1.2).toFixed(4)),
-    breakEvenTriggerPrice: Number((price + dir * stopDist).toFixed(4)),
+    atrStopDistance: roundPrice(stopDist),
+    trailingStopActivationPrice: roundPrice(price + dir * stopDist * 1.2),
+    breakEvenTriggerPrice: roundPrice(price + dir * stopDist),
     maxDrawdownWarning: (stopDist / Math.max(1e-9, price)) * 100 > 4.5,
   };
 }

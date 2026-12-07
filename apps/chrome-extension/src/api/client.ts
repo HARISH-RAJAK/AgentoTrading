@@ -125,6 +125,8 @@ export async function runBacktest(
   apiUrl: string,
   ctx: DetectedChartContext,
 ): Promise<{
+  dataSource?: 'live_exchange' | 'synthetic_fallback';
+  candleCount?: number;
   metrics: {
     totalTrades: number;
     wins: number;
@@ -133,8 +135,20 @@ export async function runBacktest(
     profitFactor: number;
     maxDrawdownPct: number;
     sharpeRatio: number;
+    precision?: number;
+    recall?: number;
     totalReturnPct: number;
   };
+  trades?: Array<{
+    entryTime: number;
+    exitTime: number;
+    side: 'long' | 'short';
+    entryPrice: number;
+    exitPrice: number;
+    pnlPct: number;
+    rr: number;
+    outcome: 'win' | 'loss';
+  }>;
 }> {
   const res = await fetch(`${apiUrl}/api/v1/backtests`, {
     method: 'POST',
@@ -144,19 +158,9 @@ export async function runBacktest(
       marketType: ctx.marketType,
       symbol: ctx.symbol,
       timeframe: ctx.timeframe,
+      limit: 600,
     }),
   });
   if (!res.ok) throw new Error(`Backtest HTTP ${res.status}`);
-  return (await res.json()) as {
-    metrics: {
-      totalTrades: number;
-      wins: number;
-      losses: number;
-      winRatePct: number;
-      profitFactor: number;
-      maxDrawdownPct: number;
-      sharpeRatio: number;
-      totalReturnPct: number;
-    };
-  };
+  return (await res.json()) as Awaited<ReturnType<typeof runBacktest>>;
 }

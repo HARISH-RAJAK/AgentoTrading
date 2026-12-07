@@ -24,13 +24,6 @@ const pool = createPgPool();
 const memoryRepo = new MemoryRepository(pool);
 
 let latestSentiment: SentimentMetrics = {
-  fearGreedIndex: 55,
-  newsScore: 54,
-  socialScore: 52,
-  whaleNetFlowUsd: 12_000_000,
-  exchangeNetInflowUsd: -8_500_000,
-  stablecoinNetFlowUsd: 18_000_000,
-  upcomingHighImpactEvent: false,
   headlines: [],
   timestamp: Date.now(),
 };
@@ -40,11 +33,13 @@ async function refreshSentiment(): Promise<SentimentMetrics> {
     const res = await fetch(env.FEAR_GREED_API_URL, { signal: AbortSignal.timeout(4000) });
     if (res.ok) {
       const json = (await res.json()) as { data?: Array<{ value: string }> };
-      const fg = Number(json.data?.[0]?.value ?? 55);
-      latestSentiment = { ...latestSentiment, fearGreedIndex: fg, timestamp: Date.now() };
+      const fg = Number(json.data?.[0]?.value);
+      if (Number.isFinite(fg)) {
+        latestSentiment = { ...latestSentiment, fearGreedIndex: fg, timestamp: Date.now() };
+      }
     }
   } catch {
-    // Keep cached fallback when offline
+    // Keep unavailable fields undefined rather than injecting fake data
   }
   return latestSentiment;
 }

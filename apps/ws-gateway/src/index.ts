@@ -51,11 +51,11 @@ async function computeAndPushRoom(
 ): Promise<void> {
   const key = roomId(meta);
   try {
-    const { fetchOfficialKlines, fetchOfficialFuturesMetrics } = await import(
+    const { fetchOfficialKlinesWithMeta, fetchOfficialFuturesMetrics } = await import(
       '@trading-agent/market-data-service'
     );
 
-    const candles = await fetchOfficialKlines(
+    const { candles, dataSource } = await fetchOfficialKlinesWithMeta(
       meta.exchange,
       meta.marketType,
       meta.symbol,
@@ -64,7 +64,7 @@ async function computeAndPushRoom(
     );
     const lastPrice = candles[candles.length - 1]?.close ?? 0;
     const futures =
-      meta.marketType === 'futures'
+      meta.marketType === 'futures' && dataSource === 'live_exchange'
         ? await fetchOfficialFuturesMetrics(meta.exchange, meta.symbol, lastPrice)
         : undefined;
 
@@ -74,6 +74,7 @@ async function computeAndPushRoom(
         marketType: meta.marketType,
         symbol: meta.symbol,
         timeframe: meta.timeframe,
+        dataSource,
         candles,
         futures,
       },

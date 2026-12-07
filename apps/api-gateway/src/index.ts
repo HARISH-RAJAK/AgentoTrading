@@ -78,24 +78,37 @@ async function getMarketSnapshot(
   marketType: z.infer<typeof MarketTypeSchema>,
   symbol: string,
   timeframe: z.infer<typeof TimeframeSchema>,
+  limit = 250,
 ) {
-  const mdsUrl = `${env.MARKET_DATA_SERVICE_URL}/api/internal/market?exchange=${exchange}&marketType=${marketType}&symbol=${symbol}&timeframe=${timeframe}`;
+  const mdsUrl = `${env.MARKET_DATA_SERVICE_URL}/api/internal/market?exchange=${exchange}&marketType=${marketType}&symbol=${symbol}&timeframe=${timeframe}&limit=${limit}`;
   try {
-    const res = await fetch(mdsUrl, { signal: AbortSignal.timeout(4000) });
-    if (res.ok) return (await res.json()) as { candles: never[]; futures?: never };
+    const res = await fetch(mdsUrl, { signal: AbortSignal.timeout(5000) });
+    if (res.ok) {
+      return (await res.json()) as {
+        dataSource?: 'live_exchange' | 'synthetic_fallback';
+        candles: never[];
+        futures?: never;
+      };
+    }
   } catch {
-    // Fallback to direct Binance/deterministic connector if standalone
+    // Fallback to direct official connector if standalone
   }
-  const { fetchOfficialKlines, fetchOfficialFuturesMetrics } = await import(
+  const { fetchOfficialKlinesWithMeta, fetchOfficialFuturesMetrics } = await import(
     '@trading-agent/market-data-service'
   );
-  const candles = await fetchOfficialKlines(exchange, marketType, symbol, timeframe, 250);
+  const { candles, dataSource } = await fetchOfficialKlinesWithMeta(
+    exchange,
+    marketType,
+    symbol,
+    timeframe,
+    limit,
+  );
   const lastPrice = candles[candles.length - 1]?.close ?? 0;
   const futures =
-    marketType === 'futures'
+    marketType === 'futures' && dataSource === 'live_exchange'
       ? await fetchOfficialFuturesMetrics(exchange, symbol, lastPrice)
       : undefined;
-  return { candles, futures };
+  return { dataSource, candles, futures };
 }
 
 export function createApiApp() {
@@ -191,7 +204,12 @@ export function createApiApp() {
       const symbol = String(req.params.symbol).toUpperCase();
       const timeframe = TimeframeSchema.parse(req.params.timeframe);
 
-      const { candles, futures } = await getMarketSnapshot(exchange, marketType, symbol, timeframe);
+      const { dataSource, candles, futures } = await getMarketSnapshot(
+        exchange,
+        marketType,
+        symbol,
+        timeframe,
+      );
       orchestrator.updateStrategyConfig(activeConfig);
       orchestrator.updateGraphConfig(activeGraphConfig);
       const snapshot = await orchestrator.analyze({
@@ -199,6 +217,7 @@ export function createApiApp() {
         marketType,
         symbol,
         timeframe,
+        dataSource,
         candles,
         futures,
       });
@@ -456,7 +475,14 @@ export function createApiApp() {
       const marketType = MarketTypeSchema.parse(req.body.marketType ?? 'futures');
       const symbol = String(req.body.symbol ?? 'BTCUSDT').toUpperCase();
       const timeframe = TimeframeSchema.parse(req.body.timeframe ?? '15m');
-      const { candles } = await getMarketSnapshot(exchange, marketType, symbol, timeframe);
+      const limit = Math.min(1000, Math.max(200, Number(req.body.limit ?? 600)));
+      const { dataSource, candles } = await getMarketSnapshot(
+        exchange,
+        marketType,
+        symbol,
+        timeframe,
+        limit,
+      );
 
       const { runBacktestSimulation } = await import('@trading-agent/worker-service');
 
@@ -468,7 +494,13 @@ export function createApiApp() {
         candles,
         config: activeConfig,
       });
-      res.json(report);
+      res.json({
+        dataSource: dataSource ?? 'live_exchange',
+        candleCount: candles.length,
+        metrics: report.metrics,
+        trades: report.trades.slice(-15),
+        equityCurve: report.equityCurve,
+      });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }

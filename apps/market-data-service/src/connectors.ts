@@ -80,13 +80,13 @@ export function normalizeSymbolForExchange(
   return clean.replace(/-/g, '').replace(/PERP$/, '');
 }
 
-export async function fetchOfficialKlines(
+export async function fetchOfficialKlinesWithMeta(
   exchange: SupportedExchange,
   marketType: MarketType,
   symbol: string,
   timeframe: Timeframe,
   limit = 250,
-): Promise<OHLCVCandle[]> {
+): Promise<{ candles: OHLCVCandle[]; dataSource: 'live_exchange' | 'synthetic_fallback' }> {
   const targetExchange = exchange === 'tradingview' ? 'binance' : exchange;
   const normSym = normalizeSymbolForExchange(targetExchange, symbol, marketType);
 
@@ -99,16 +99,19 @@ export async function fetchOfficialKlines(
       });
       if (!res.ok) throw new Error(`Binance HTTP ${res.status}`);
       const rows = (await res.json()) as Array<Array<string | number>>;
-      return rows.map((r) => ({
-        timestamp: Number(r[0]),
-        open: Number(r[1]),
-        high: Number(r[2]),
-        low: Number(r[3]),
-        close: Number(r[4]),
-        volume: Number(r[5]),
-        takerBuyVolume: Number(r[9]),
-        isClosed: true,
-      }));
+      return {
+        dataSource: 'live_exchange',
+        candles: rows.map((r) => ({
+          timestamp: Number(r[0]),
+          open: Number(r[1]),
+          high: Number(r[2]),
+          low: Number(r[3]),
+          close: Number(r[4]),
+          volume: Number(r[5]),
+          takerBuyVolume: Number(r[9]),
+          isClosed: true,
+        })),
+      };
     }
 
     if (targetExchange === 'bybit') {
@@ -121,18 +124,21 @@ export async function fetchOfficialKlines(
       if (!res.ok) throw new Error(`Bybit HTTP ${res.status}`);
       const json = (await res.json()) as { result?: { list?: string[][] } };
       const list = json.result?.list ?? [];
-      return list
-        .slice()
-        .reverse()
-        .map((r) => ({
-          timestamp: Number(r[0]),
-          open: Number(r[1]),
-          high: Number(r[2]),
-          low: Number(r[3]),
-          close: Number(r[4]),
-          volume: Number(r[5]),
-          isClosed: true,
-        }));
+      return {
+        dataSource: 'live_exchange',
+        candles: list
+          .slice()
+          .reverse()
+          .map((r) => ({
+            timestamp: Number(r[0]),
+            open: Number(r[1]),
+            high: Number(r[2]),
+            low: Number(r[3]),
+            close: Number(r[4]),
+            volume: Number(r[5]),
+            isClosed: true,
+          })),
+      };
     }
 
     if (targetExchange === 'okx') {
@@ -144,44 +150,71 @@ export async function fetchOfficialKlines(
       if (!res.ok) throw new Error(`OKX HTTP ${res.status}`);
       const json = (await res.json()) as { data?: string[][] };
       const data = json.data ?? [];
-      return data
-        .slice()
-        .reverse()
-        .map((r) => ({
-          timestamp: Number(r[0]),
-          open: Number(r[1]),
-          high: Number(r[2]),
-          low: Number(r[3]),
-          close: Number(r[4]),
-          volume: Number(r[5]),
-          isClosed: true,
-        }));
+      return {
+        dataSource: 'live_exchange',
+        candles: data
+          .slice()
+          .reverse()
+          .map((r) => ({
+            timestamp: Number(r[0]),
+            open: Number(r[1]),
+            high: Number(r[2]),
+            low: Number(r[3]),
+            close: Number(r[4]),
+            volume: Number(r[5]),
+            isClosed: true,
+          })),
+      };
     }
   } catch (err) {
     logger.warn({ exchange, symbol, timeframe, err: (err as Error).message }, 'Official API unreachable; generating deterministic fallback candles');
   }
 
-  return generateDeterministicSeedCandles(symbol, timeframe, limit);
+  return {
+    dataSource: 'synthetic_fallback',
+    candles: generateDeterministicSeedCandles(symbol, timeframe, limit),
+  };
+}
+
+export async function fetchOfficialKlines(
+  exchange: SupportedExchange,
+  marketType: MarketType,
+  symbol: string,
+  timeframe: Timeframe,
+  limit = 250,
+): Promise<OHLCVCandle[]> {
+  const res = await fetchOfficialKlinesWithMeta(exchange, marketType, symbol, timeframe, limit);
+  return res.candles;
 }
 
 export async function fetchOfficialFuturesMetrics(
   exchange: SupportedExchange,
   symbol: string,
   lastPrice: number,
-): Promise<FuturesMetrics> {
+): Promise<FuturesMetrics | undefined> {
   const target = exchange === 'tradingview' ? 'binance' : exchange;
   const normSym = normalizeSymbolForExchange(target, symbol, 'futures');
 
   try {
     if (target === 'binance') {
-      const [premRes, oiRes] = await Promise.all([
+      const [premRes, oiRes, oiHistRes, lsRes, takerRes] = await Promise.all([
         fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${normSym}`, {
           signal: AbortSignal.timeout(4000),
         }),
         fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${normSym}`, {
           signal: AbortSignal.timeout(4000),
         }),
+        fetch(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${normSym}&period=15m&limit=2`, {
+          signal: AbortSignal.timeout(4000),
+        }).catch(() => null),
+        fetch(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${normSym}&period=15m&limit=1`, {
+          signal: AbortSignal.timeout(4000),
+        }).catch(() => null),
+        fetch(`https://fapi.binance.com/futures/data/takerlongshortRatio?symbol=${normSym}&period=15m&limit=1`, {
+          signal: AbortSignal.timeout(4000),
+        }).catch(() => null),
       ]);
+
       if (premRes.ok && oiRes.ok) {
         const prem = (await premRes.json()) as {
           markPrice: string;
@@ -191,42 +224,85 @@ export async function fetchOfficialFuturesMetrics(
         const oi = (await oiRes.json()) as { openInterest: string };
         const markPrice = Number(prem.markPrice) || lastPrice;
         const indexPrice = Number(prem.indexPrice) || lastPrice;
+
+        let openInterestChangePct = 0;
+        if (oiHistRes && oiHistRes.ok) {
+          const hist = (await oiHistRes.json()) as Array<{ sumOpenInterest: string }>;
+          if (hist.length >= 2) {
+            const prev = Number(hist[0]!.sumOpenInterest);
+            const cur = Number(hist[hist.length - 1]!.sumOpenInterest);
+            if (prev > 0) openInterestChangePct = ((cur - prev) / prev) * 100;
+          }
+        }
+
+        let longShortRatio = 1;
+        if (lsRes && lsRes.ok) {
+          const ls = (await lsRes.json()) as Array<{ longShortRatio: string }>;
+          if (ls[0]?.longShortRatio) longShortRatio = Number(ls[0].longShortRatio) || 1;
+        }
+
+        let takerBuySellRatio = 1;
+        if (takerRes && takerRes.ok) {
+          const tk = (await takerRes.json()) as Array<{ buySellRatio: string }>;
+          if (tk[0]?.buySellRatio) takerBuySellRatio = Number(tk[0].buySellRatio) || 1;
+        }
+
         return {
           openInterest: Number(oi.openInterest) || 0,
-          openInterestChangePct: 0.85,
+          openInterestChangePct: Number(openInterestChangePct.toFixed(3)),
           fundingRate: Number(prem.lastFundingRate) || 0,
-          longShortRatio: 1.12,
-          takerBuySellRatio: 1.06,
+          longShortRatio,
+          takerBuySellRatio,
           markPrice,
           indexPrice,
           basisPct: ((markPrice - indexPrice) / Math.max(1e-9, indexPrice)) * 100,
-          estimatedLiquidationClusters: [
-            { price: markPrice * 1.018, side: 'short', intensity: 0.78 },
-            { price: markPrice * 0.982, side: 'long', intensity: 0.65 },
-          ],
+          estimatedLiquidationClusters: [],
           timestamp: Date.now(),
         };
       }
     }
+
+    if (target === 'bybit') {
+      const res = await fetch(
+        `https://api.bybit.com/v5/market/tickers?category=linear&symbol=${normSym}`,
+        { signal: AbortSignal.timeout(4000) },
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          result?: {
+            list?: Array<{
+              openInterest: string;
+              fundingRate: string;
+              markPrice: string;
+              indexPrice: string;
+            }>;
+          };
+        };
+        const t = json.result?.list?.[0];
+        if (t) {
+          const markPrice = Number(t.markPrice) || lastPrice;
+          const indexPrice = Number(t.indexPrice) || lastPrice;
+          return {
+            openInterest: Number(t.openInterest) || 0,
+            openInterestChangePct: 0,
+            fundingRate: Number(t.fundingRate) || 0,
+            longShortRatio: 1,
+            takerBuySellRatio: 1,
+            markPrice,
+            indexPrice,
+            basisPct: ((markPrice - indexPrice) / Math.max(1e-9, indexPrice)) * 100,
+            estimatedLiquidationClusters: [],
+            timestamp: Date.now(),
+          };
+        }
+      }
+    }
   } catch (err) {
-    logger.debug({ err: (err as Error).message }, 'Futures endpoint fallback used');
+    logger.debug({ err: (err as Error).message }, 'Official futures metrics unavailable');
   }
 
-  return {
-    openInterest: 45_000,
-    openInterestChangePct: 0.65,
-    fundingRate: 0.0001,
-    longShortRatio: 1.08,
-    takerBuySellRatio: 1.04,
-    markPrice: lastPrice,
-    indexPrice: lastPrice * 0.9998,
-    basisPct: 0.02,
-    estimatedLiquidationClusters: [
-      { price: lastPrice * 1.015, side: 'short', intensity: 0.72 },
-      { price: lastPrice * 0.985, side: 'long', intensity: 0.61 },
-    ],
-    timestamp: Date.now(),
-  };
+  // Never inject fake futures metrics when exchange derivatives endpoints are unavailable
+  return undefined;
 }
 
 export function generateDeterministicSeedCandles(

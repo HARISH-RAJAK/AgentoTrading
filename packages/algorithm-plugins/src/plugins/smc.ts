@@ -1,6 +1,6 @@
 import type { AlgorithmPlugin } from '@trading-agent/shared-types';
 import { analyzeLiquidity, analyzeMarketStructure, clamp } from '@trading-agent/math-core';
-import { definePlugin, makeFeature } from '../helpers.js';
+import { definePlugin, formatDynamicPrice, makeFeature } from '../helpers.js';
 
 export const smcPlugins: AlgorithmPlugin[] = [
   definePlugin({
@@ -25,7 +25,7 @@ export const smcPlugins: AlgorithmPlugin[] = [
       const ms = analyzeMarketStructure(ctx.candles);
       const bos = ms.breaks.find((b) => b.type === 'BOS');
       const score = !bos ? 50 : bos.direction === 'bullish' ? 88 : 12;
-      return makeFeature(meta, { detected: Boolean(bos), level: bos?.level ?? 0 }, score, bos?.direction ?? 'neutral', bos ? 0.9 : 0.4, cfg, bos ? `${bos.direction} BOS @ ${bos.level.toFixed(2)}` : 'No active BOS');
+      return makeFeature(meta, { detected: Boolean(bos), level: bos?.level ?? 0 }, score, bos?.direction ?? 'neutral', bos ? 0.9 : 0.4, cfg, bos ? `${bos.direction} BOS @ ${formatDynamicPrice(bos.level)}` : 'No active BOS');
     },
   }),
   definePlugin({
@@ -37,7 +37,7 @@ export const smcPlugins: AlgorithmPlugin[] = [
       const ms = analyzeMarketStructure(ctx.candles);
       const choch = ms.breaks.find((b) => b.type === 'CHOCH');
       const score = !choch ? 50 : choch.direction === 'bullish' ? 86 : 14;
-      return makeFeature(meta, { detected: Boolean(choch), level: choch?.level ?? 0 }, score, choch?.direction ?? 'neutral', choch ? 0.9 : 0.4, cfg, choch ? `${choch.direction} CHOCH @ ${choch.level.toFixed(2)}` : 'No CHOCH');
+      return makeFeature(meta, { detected: Boolean(choch), level: choch?.level ?? 0 }, score, choch?.direction ?? 'neutral', choch ? 0.9 : 0.4, cfg, choch ? `${choch.direction} CHOCH @ ${formatDynamicPrice(choch.level)}` : 'No CHOCH');
     },
   }),
   definePlugin({
@@ -95,7 +95,7 @@ export const smcPlugins: AlgorithmPlugin[] = [
       const liq = analyzeLiquidity(ctx.candles);
       const price = ctx.candles[ctx.candles.length - 1]?.close ?? liq.bslLevel;
       const distPct = ((liq.bslLevel - price) / Math.max(1e-9, price)) * 100;
-      return makeFeature(meta, { bsl: liq.bslLevel, distPct }, clamp(60 + distPct * 2, 40, 85), 'bullish', 0.7, cfg, `BSL @ ${liq.bslLevel.toFixed(2)}`);
+      return makeFeature(meta, { bsl: liq.bslLevel, distPct }, clamp(60 + distPct * 2, 40, 85), 'bullish', 0.7, cfg, `BSL @ ${formatDynamicPrice(liq.bslLevel)}`);
     },
   }),
   definePlugin({
@@ -107,7 +107,7 @@ export const smcPlugins: AlgorithmPlugin[] = [
       const liq = analyzeLiquidity(ctx.candles);
       const price = ctx.candles[ctx.candles.length - 1]?.close ?? liq.sslLevel;
       const distPct = ((price - liq.sslLevel) / Math.max(1e-9, price)) * 100;
-      return makeFeature(meta, { ssl: liq.sslLevel, distPct }, clamp(40 - distPct * 2, 15, 60), 'bearish', 0.7, cfg, `SSL @ ${liq.sslLevel.toFixed(2)}`);
+      return makeFeature(meta, { ssl: liq.sslLevel, distPct }, clamp(40 - distPct * 2, 15, 60), 'bearish', 0.7, cfg, `SSL @ ${formatDynamicPrice(liq.sslLevel)}`);
     },
   }),
   definePlugin({
@@ -129,7 +129,7 @@ export const smcPlugins: AlgorithmPlugin[] = [
     evaluate(ctx, _params, cfg, meta) {
       const liq = analyzeLiquidity(ctx.candles);
       const score = liq.recentSweep !== 'none' ? 78 : 55;
-      return makeFeature(meta, { bsl: liq.bslLevel, ssl: liq.sslLevel }, score, 'neutral', 0.72, cfg, `ERL ${liq.sslLevel.toFixed(2)} - ${liq.bslLevel.toFixed(2)}`);
+      return makeFeature(meta, { bsl: liq.bslLevel, ssl: liq.sslLevel }, score, 'neutral', 0.72, cfg, `ERL ${formatDynamicPrice(liq.sslLevel)} - ${formatDynamicPrice(liq.bslLevel)}`);
     },
   }),
   definePlugin({
@@ -164,7 +164,7 @@ export const smcPlugins: AlgorithmPlugin[] = [
       const price = ctx.candles[ctx.candles.length - 1]?.close ?? liq.equilibrium;
       const diffPct = ((price - liq.equilibrium) / Math.max(1e-9, liq.equilibrium)) * 100;
       const bias = liq.zone === 'discount' ? 'bullish' : liq.zone === 'premium' ? 'bearish' : 'neutral';
-      return makeFeature(meta, { equilibrium: liq.equilibrium, diffPct }, clamp(50 - diffPct * 5, 15, 85), bias, 0.7, cfg, `Equilibrium @ ${liq.equilibrium.toFixed(2)}`);
+      return makeFeature(meta, { equilibrium: liq.equilibrium, diffPct }, clamp(50 - diffPct * 5, 15, 85), bias, 0.7, cfg, `Equilibrium @ ${formatDynamicPrice(liq.equilibrium)}`);
     },
   }),
 ];

@@ -11,7 +11,7 @@ import {
   last,
   stdDev,
 } from '@trading-agent/math-core';
-import { definePlugin, makeFeature } from '../helpers.js';
+import { definePlugin, formatDynamicPrice, makeFeature } from '../helpers.js';
 
 export const volatilityPlugins: AlgorithmPlugin[] = [
   definePlugin({
@@ -25,7 +25,7 @@ export const volatilityPlugins: AlgorithmPlugin[] = [
       const price = Math.max(1e-9, last(ctx.candles)?.close ?? 1);
       const atrPct = (val / price) * 100;
       const score = clamp(75 - Math.abs(atrPct - 1.5) * 10, 25, 85);
-      return makeFeature(meta, { atr: val, atrPct }, score, 'neutral', 0.75, cfg, `ATR=${val.toFixed(2)} (${atrPct.toFixed(2)}%)`);
+      return makeFeature(meta, { atr: val, atrPct }, score, 'neutral', 0.75, cfg, `ATR=${formatDynamicPrice(val)} (${atrPct.toFixed(2)}%)`);
     },
   }),
   definePlugin({

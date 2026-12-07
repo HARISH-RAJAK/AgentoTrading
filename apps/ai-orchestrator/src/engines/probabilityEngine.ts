@@ -44,6 +44,10 @@ export function aggregateCategoryScores(
   };
 
   for (const f of features) {
+    // Only active triggered signals & continuous indicators affect the score.
+    // Idle (untriggered pattern/event) and unavailable (missing feed) detectors NEVER dilute real data.
+    if (f.signalState === 'idle' || f.signalState === 'unavailable') continue;
+
     const dim =
       f.category === 'smc' &&
       (f.featureId.includes('liquidity') ||
@@ -62,7 +66,7 @@ export function aggregateCategoryScores(
   const result = {} as Record<ScoringDimension, number>;
   (Object.keys(buckets) as ScoringDimension[]).forEach((dim) => {
     const b = buckets[dim];
-    result[dim] = b.totalWeight > 0 ? Math.round((b.weightedSum / b.totalWeight) * 100) / 100 : 50;
+    result[dim] = b.totalWeight > 0 ? Math.round((b.weightedSum / b.totalWeight) * 100) / 100 : -1;
   });
 
   return result;
@@ -73,15 +77,26 @@ export function evaluateProbability(
   riskPlan: RiskPlan,
   config: StrategyConfig,
 ): ProbabilityResult {
-  const categoryScores = aggregateCategoryScores(features, config);
+  const rawCategoryScores = aggregateCategoryScores(features, config);
+  const categoryScores = { ...rawCategoryScores };
 
   const weights = config.weights;
-  const totalWeight = Object.values(weights).reduce((a, b) => a + Math.max(0, b), 0) || 100;
+  // Re-normalize across categories that actually have active signals (never dilute with unavailable categories)
+  let activeTotalWeight = 0;
+  (Object.keys(weights) as ScoringDimension[]).forEach((dim) => {
+    if (rawCategoryScores[dim] >= 0) {
+      activeTotalWeight += Math.max(0, weights[dim]);
+    } else {
+      categoryScores[dim] = 50; // Neutral display only when no active data exists
+    }
+  });
+  const totalWeight = activeTotalWeight || 100;
 
   let directionalBullScore = 0;
   (Object.keys(weights) as ScoringDimension[]).forEach((dim) => {
+    if (rawCategoryScores[dim] < 0) return;
     const w = Math.max(0, weights[dim]) / totalWeight;
-    directionalBullScore += categoryScores[dim] * w;
+    directionalBullScore += rawCategoryScores[dim] * w;
   });
 
   // Convert directional score (0..100 where 50 is neutral) into directional confidence & action
@@ -89,12 +104,14 @@ export function evaluateProbability(
   const bias: Bias =
     directionalBullScore >= 54 ? 'bullish' : directionalBullScore <= 46 ? 'bearish' : 'neutral';
 
-  // Confidence reflects conviction in the dominant direction scaled with alignment
+  const activeFeatures = features.filter((f) => f.signalState !== 'idle' && f.signalState !== 'unavailable');
+
+  // Confidence reflects conviction in the dominant direction scaled with active feature alignment
   const rawConviction = Math.max(directionalBullScore, bearScore);
   const alignmentBonus =
     bias === 'neutral'
       ? 0
-      : (features.filter((f) => f.bias === bias).length / Math.max(1, features.length)) * 15;
+      : (activeFeatures.filter((f) => f.bias === bias).length / Math.max(1, activeFeatures.length)) * 15;
   const overallConfidence = clamp(
     Math.round((rawConviction * 0.85 + alignmentBonus) * 10) / 10,
     5,
@@ -142,7 +159,7 @@ export function evaluateProbability(
         ) / 1000
       : undefined;
 
-  const featureImportance = features
+  const featureImportance = activeFeatures
     .map((f) => ({
       featureId: f.featureId,
       name: f.name,

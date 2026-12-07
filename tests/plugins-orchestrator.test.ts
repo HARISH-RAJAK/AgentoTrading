@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { AlgorithmRegistry } from '../packages/algorithm-plugins/src/index.js';
 import { MultiAgentOrchestrator } from '../apps/ai-orchestrator/src/pipeline.js';
+import { aggregateCategoryScores } from '../apps/ai-orchestrator/src/engines/probabilityEngine.js';
+import { createDefaultStrategyConfig } from '../packages/config/src/index.js';
 import { generateDeterministicSeedCandles } from '../apps/market-data-service/src/connectors.js';
-import { AlgorithmCategorySchema } from '../packages/shared-types/src/index.js';
+import { AlgorithmCategorySchema, type FeatureOutput } from '../packages/shared-types/src/index.js';
 
 describe('AlgorithmRegistry (140+ plugins across 15 categories) & MultiAgentOrchestrator', () => {
   it('registers plugins across all 15 categories and evaluates deterministically', () => {
@@ -87,5 +89,51 @@ describe('AlgorithmRegistry (140+ plugins across 15 categories) & MultiAgentOrch
 
     expect(snap2.features.length).toBe(snap1.features.length - 1);
     expect(snap2.probability.overallConfidence).not.toBe(snap1.probability.overallConfidence);
+  });
+
+  it('excludes idle (50) and unavailable detectors from diluting active category scores', () => {
+    const cfg = createDefaultStrategyConfig();
+    const features: FeatureOutput[] = [
+      {
+        featureId: 'smc.market_structure',
+        name: 'Market Structure',
+        category: 'smc',
+        signalState: 'active',
+        rawValue: { trend: 'bullish' },
+        score: 88,
+        bias: 'bullish',
+        confidence: 0.9,
+        weightMultiplier: 1,
+        summary: 'Bullish',
+      },
+      {
+        featureId: 'smc.choch',
+        name: 'CHOCH',
+        category: 'smc',
+        signalState: 'idle',
+        rawValue: { detected: false },
+        score: 50,
+        bias: 'neutral',
+        confidence: 0,
+        weightMultiplier: 1,
+        summary: 'No CHOCH',
+      },
+      {
+        featureId: 'news.whale',
+        name: 'Whale',
+        category: 'news_sentiment',
+        signalState: 'unavailable',
+        rawValue: { available: false },
+        score: 50,
+        bias: 'neutral',
+        confidence: 0,
+        weightMultiplier: 1,
+        summary: 'Unavailable',
+      },
+    ];
+
+    const scores = aggregateCategoryScores(features, cfg);
+    expect(scores.market_structure).toBe(88);
+    expect(scores.news).toBe(-1);
   });
 });

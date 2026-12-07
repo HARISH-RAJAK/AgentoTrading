@@ -98,6 +98,7 @@ export async function executeTradingGraph(input: {
     marketType: input.marketData.marketType,
     symbol: input.marketData.symbol.toUpperCase(),
     timeframe: input.marketData.timeframe,
+    dataSource: input.marketData.dataSource ?? 'live_exchange',
     currentPrice,
     timestamp: Date.now(),
     probability: finalState.probabilityVector!,
